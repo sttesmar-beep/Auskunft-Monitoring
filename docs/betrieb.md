@@ -118,8 +118,8 @@ sudo tools/update.sh --absichtlich-fehlschlagen
 ```
 Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Datenbank ggf. nicht lesen.
 Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
-Beispiel: Seit den Einstellungen im Dashboard hat die Datenbank Schema 3. Springt dieses Update nach dem
-Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 3, Programm kennt nur 2“.
+Beispiel: Seit dem Löschen von Haltestellen hat die Datenbank Schema 4. Springt dieses Update nach dem
+Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 4, Programm kennt nur 3“.
 
 ## Sicherung
 Sofort sichern:

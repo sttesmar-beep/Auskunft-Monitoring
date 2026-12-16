@@ -340,3 +340,19 @@ def test_switched_off_rule_resolves(conn: sqlite3.Connection, cfg: Config) -> No
     alerts.run_alerts(conn, off, last + timedelta(minutes=10), out)
     assert active_keys(conn) == set()
     assert out.subjects()[-1].startswith("[RMV-Monitor] OK:")
+
+
+def test_silently_ended_alarm_can_come_back(conn: sqlite3.Connection) -> None:
+    """Still beendet, später erneut aufgetreten: neuer Alarm ohne den alten Grund, wieder mit Mail."""
+    f = alerts.Finding("no_rt_stop:1", "no_rt_stop", "A", "d")
+    alerts.mark_sent(conn, alerts.update_state(conn, [f], T0, 24), T0)
+    with conn:
+        assert (
+            alerts.end_silently(conn, ["no_rt_stop:1", "gibt_es_nicht"], T0, "beendet (Haltestelle entfernt)")
+            == 1
+        )
+    assert alerts.update_state(conn, [], T0 + timedelta(minutes=10), 24).empty  # keine OK-Mail
+    note = alerts.update_state(conn, [f], T0 + timedelta(hours=1), 24)
+    assert note.new == [f]
+    row = alerts.recent_alerts(conn, T0)[0]
+    assert row["end_note"] is None and row["resolved_ts"] is None

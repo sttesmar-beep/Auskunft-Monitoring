@@ -127,14 +127,33 @@ def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
     with db.opened(path, readonly=True) as conn:
         assert not stops.get(conn, names["Gießen Bahnhof"].rowid).active
 
-    # Wiesbaden (noch ohne ID) entfernen
+    # Wiesbaden (noch ohne ID) löschen: ohne Bestätigung passiert nichts
     at.selectbox(key="manage_stop").select(names["Wiesbaden Hauptbahnhof"].rowid)
     at.run()
-    at.button(key="remove_stop").click()
+    at.button(key="delete_stop").click()
+    at.run()
+    assert any("bestätigen" in e.value for e in at.error)
+    with db.opened(path, readonly=True) as conn:
+        assert len(stops.list_stops(conn)) == 2
+    at.checkbox(key="confirm_delete").check()
+    at.button(key="delete_stop").click()
     at.run()
     assert not at.exception, at.exception
     with db.opened(path, readonly=True) as conn:
         assert [e.name for e in stops.list_stops(conn)] == ["Gießen Bahnhof"]
+
+    # Gießen (mit ID und Messdaten) löschen -> aus Liste und Ampel weg, Bestätigung gilt nicht weiter
+    at.selectbox(key="manage_stop").select(names["Gießen Bahnhof"].rowid)
+    at.run()
+    assert not at.checkbox(key="confirm_delete").value
+    at.checkbox(key="confirm_delete").check()
+    at.button(key="delete_stop").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any("Messdaten bleiben erhalten" in m.value for m in at.success)
+    with db.opened(path, readonly=True) as conn:
+        assert stops.list_stops(conn) == []
+    assert any("Keine aktive Haltestelle" in i.value for i in at.info)
 
 
 SAVE = "FormSubmitter:alarm_settings-Speichern"
@@ -232,3 +251,44 @@ def test_dashboard_alarm_history(cfg: Config, conn: sqlite3.Connection) -> None:
     table = _table_with(at, "Ende")
     assert list(table["Art"]) == ["Erfassung gestört", "Keine Echtzeit an allen Haltestellen"]
     assert list(table["Ende"]) == ["aktiv", table["Ende"].iloc[1]] and list(table["Dauer"])[1] == "1 h"
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_probe_alarm(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Probealarm: ALARM- und OK-Mail wie im Ernstfall, als PROBE gekennzeichnet; Alarmzustand unberührt."""
+    from rmv_monitor import alerts, mailer
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.de")
+    monkeypatch.setenv("MAIL_FROM", "monitor@example.de")
+    monkeypatch.setenv("MAIL_TO", "team@example.de")
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(mailer, "send_mail", lambda _m, s, b: sent.append((s, b)))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.button(key="probe_alarm").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert [s for s, _b in sent] == [
+        "[RMV-Monitor] PROBE – ALARM: Keine Echtzeit an allen Haltestellen – alle Haltestellen",
+        "[RMV-Monitor] PROBE – OK: Echtzeit wieder da – alle Haltestellen",
+    ]
+    assert all(b.startswith("PROBEALARM aus dem Dashboard") for _s, b in sent)
+    assert "Echtzeitsystem im Hintergrund prüfen" in sent[0][1] and "Dauer 20 min" in sent[1][1]
+    assert any("Probealarm gesendet" in m.value for m in at.success)
+    with db.opened(Path(os.environ["RMV_MONITOR_DB"]), readonly=True) as conn:
+        assert alerts.recent_alerts(conn, datetime(2000, 1, 1, tzinfo=TZ)) == []
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_history_shows_silent_end(cfg: Config, conn: sqlite3.Connection) -> None:
+    from rmv_monitor import alerts
+
+    now = datetime.now(TZ)
+    f = alerts.Finding("no_rt_stop:1", "no_rt_stop", "A-Halt (1)", "d")
+    alerts.update_state(conn, [f], now - timedelta(minutes=40), 24)
+    with conn:
+        alerts.end_silently(
+            conn, ["no_rt_stop:1"], now - timedelta(minutes=10), "beendet (Haltestelle entfernt)"
+        )
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    table = _table_with(at, "Ende")
+    assert list(table["Grund"]) == ["beendet (Haltestelle entfernt)"]

@@ -32,4 +32,7 @@ Warum etwas so gebaut ist. Neueste oben. Je Eintrag: Datum · Entscheidung · Be
 | 2026-12-16 | Messtakt im Dashboard mindestens 10 min | Last auf rmv.de, Sperrrisiko; kürzer nur bewusst in der Datei | frei wählbar |
 | 2026-12-16 | „Keine Echtzeit“ gilt erst als behoben, wenn wieder eine Prognose angezeigt wurde | sonst falsche OK-Meldung, wenn nur die Messungen ausfallen | Regel trifft nicht mehr zu = behoben |
 | 2026-12-16 | Per Mail standardmäßig nur „Keine Echtzeit an allen Haltestellen/an Haltestelle“ und „Erfassung gestört“; OK-Meldung immer, wenn der Alarm gemailt wurde | Ziel ist die Überwachung des Echtzeitsystems; Hinweise zu einzelnen Linien stören per Mail | alle Alarmarten per Mail |
+| 2026-12-16 | Haltestellen löschen = ausblenden (Messdaten bleiben, Datei legt sie nicht wieder an, gleicher Name holt sie zurück); ohne HAFAS-ID wirklich entfernen; Löschen nur mit Bestätigungshaken | Vorgabe Auftraggeber „Haltestellen löschen können“; Quoten der Vergangenheit bleiben stimmig | Messdaten mitlöschen (nicht umkehrbar, ändert Auswertungen) |
+| 2026-12-16 | Alarme beim Deaktivieren/Löschen still beenden (Grund im Verlauf), Sammelalarm bei weniger als 2 aktiven Haltestellen ebenso | eine OK-Mail „Echtzeit wieder da“ wäre falsch | OK-Mail wie bei behobenen Alarmen |
+| 2026-12-16 | Probealarm im Dashboard: dieselben Mails wie im Ernstfall (gleicher Code), `PROBE` im Betreff, Alarmzustand unberührt | Mailweg und Aussehen jederzeit prüfbar, ohne echte Störung | Schwelle künstlich verschärfen |
 

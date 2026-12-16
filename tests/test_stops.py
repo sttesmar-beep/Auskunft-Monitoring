@@ -128,16 +128,108 @@ def test_resolved_stop_id_mismatch_noted(conn: sqlite3.Connection, cfg: Config) 
     assert stops.list_stops(conn)[0].note == ""
 
 
-def test_remove_only_unresolved(conn: sqlite3.Connection, cfg: Config) -> None:
-    stops.effective(conn, cfg)
-    resolved = stops.list_stops(conn)[0]
-    with pytest.raises(stops.StopError, match="deaktivieren"):
-        stops.remove_stop(conn, resolved.rowid)
+def test_delete_pending_removes_row(conn: sqlite3.Connection) -> None:
     pending = stops.add_stop(conn, "Tippfehler Halt", T0)
-    stops.remove_stop(conn, pending.rowid)
-    assert [e.name for e in stops.list_stops(conn)] == ["Gießen Bahnhof"]
+    stops.delete_stop(conn, pending.rowid, T0)
+    assert stops.list_stops(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM stops").fetchone()[0] == 0
     with pytest.raises(stops.StopError):
-        stops.remove_stop(conn, 999)
+        stops.delete_stop(conn, 999, T0)
+
+
+def test_delete_keeps_data_and_is_not_readded_from_file(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Gelöscht: aus Liste und Messung raus, Messdaten bleiben, Datei legt sie nicht wieder an."""
+    stops.effective(conn, cfg)
+    giessen = stops.list_stops(conn)[0]
+    db.save_run(conn, _result("3011016"))
+    stops.delete_stop(conn, giessen.rowid, T0)
+    assert stops.list_stops(conn) == []
+    eff, pending = stops.effective(conn, cfg)  # Datei enthält Gießen weiterhin
+    assert eff.stops == () and pending == []
+    assert stops.list_stops(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM runs WHERE stop_id = '3011016'").fetchone()[0] == 1
+    with pytest.raises(stops.StopError):
+        stops.delete_stop(conn, giessen.rowid, T0)  # schon gelöscht
+
+    # gleicher Name wieder angelegt -> mit bisheriger ID und Verlauf zurück
+    back = stops.add_stop(conn, "gießen  bahnhof", T0)
+    assert back.rowid == giessen.rowid and back.hafas_id == "3011016" and back.active
+    eff, _ = stops.effective(conn, cfg)
+    assert [s.id for s in eff.stops] == ["3011016"]
+
+
+def test_new_stop_with_id_of_deleted_stop(conn: sqlite3.Connection, cfg: Config) -> None:
+    stops.effective(conn, cfg)
+    stops.delete_stop(conn, stops.list_stops(conn)[0].rowid, T0)
+    e = stops.add_stop(conn, "Gießen Bf", T0)  # andere Schreibweise, gleiche Haltestelle
+    assert stops.record_result(conn, stops.as_stop(e), _result("", board=("3011016",)), T0) is None
+    note = stops.get(conn, e.rowid).note
+    assert "gelöscht" in note and "Gießen Bahnhof" in note
+
+
+def _alarms(conn: sqlite3.Connection, items: list[tuple[str, str]]) -> None:
+    from rmv_monitor import alerts
+
+    note = alerts.update_state(conn, [alerts.Finding(k, kind, k, "d") for k, kind in items], T0, 24)
+    alerts.mark_sent(conn, note, T0)
+
+
+def _active(conn: sqlite3.Connection) -> set[str]:
+    from rmv_monitor import alerts
+
+    return {r["key"] for r in alerts.active_alerts(conn)}
+
+
+def test_casefold_treats_sz_as_ss(conn: sqlite3.Connection, cfg: Config) -> None:
+    """„Giessen“ = „Gießen“ beim Namensvergleich: gelöschte Haltestelle kommt zurück statt doppelt."""
+    stops.effective(conn, cfg)
+    stops.delete_stop(conn, stops.list_stops(conn)[0].rowid, T0)
+    assert stops.add_stop(conn, "Giessen Bahnhof", T0).hafas_id == "3011016"
+
+
+@pytest.mark.parametrize("action", ["deactivate", "delete"])
+def test_alarms_end_silently(conn: sqlite3.Connection, action: str) -> None:
+    """Deaktivieren/Löschen beendet ihre Alarme ohne OK-Mail („Echtzeit wieder da“ wäre falsch)."""
+    from rmv_monitor import alerts
+
+    ids = {}
+    for name, hid in (("A-Halt", "1"), ("B-Halt", "2"), ("C-Halt", "3")):
+        e = stops.add_stop(conn, name, T0)
+        stops.set_hafas_id(conn, e.rowid, hid, T0)
+        ids[hid] = e.rowid
+    _alarms(
+        conn,
+        [
+            ("no_rt_stop:1", "no_rt_stop"),
+            ("collector:1", "collector"),
+            ("no_rt_stop:2", "no_rt_stop"),
+            ("no_rt_all", "no_rt_all"),
+        ],
+    )
+
+    def end(hid: str) -> None:
+        if action == "delete":
+            stops.delete_stop(conn, ids[hid], T0 + timedelta(hours=1))
+        else:
+            stops.set_active(conn, ids[hid], False, T0 + timedelta(hours=1))
+
+    end("1")
+    assert _active(conn) == {"no_rt_stop:2", "no_rt_all"}  # noch 2 Haltestellen aktiv
+    end("3")
+    assert _active(conn) == {"no_rt_stop:2"}  # weniger als 2 -> Sammelalarm beendet
+    note = alerts.update_state(conn, [alerts.Finding("no_rt_stop:2", "no_rt_stop", "B", "d")], T0, 24)
+    assert note.resolved == []  # keine OK-Mail für die still beendeten
+    rows = {r["key"]: r for r in alerts.recent_alerts(conn, T0 - timedelta(days=1))}
+    assert rows["no_rt_stop:1"]["end_note"] == "beendet (Haltestelle entfernt)"
+    assert rows["no_rt_all"]["end_note"] == "beendet (weniger als 2 Haltestellen aktiv)"
+
+
+def test_activate_does_not_touch_alarms(conn: sqlite3.Connection) -> None:
+    e = stops.add_stop(conn, "A-Halt", T0)
+    stops.set_hafas_id(conn, e.rowid, "1", T0)
+    _alarms(conn, [("no_rt_stop:1", "no_rt_stop")])
+    stops.set_active(conn, e.rowid, True, T0)
+    assert _active(conn) == {"no_rt_stop:1"}
 
 
 def test_migration_keeps_existing_data(tmp_path: Path) -> None:
@@ -159,7 +251,7 @@ def test_migration_keeps_existing_data(tmp_path: Path) -> None:
 def test_removed_during_measurement_not_saved(conn: sqlite3.Connection) -> None:
     """Während der Messung entfernt: Ergebnis ohne ID wird verworfen, nicht unter „“ gespeichert."""
     e = stops.add_stop(conn, "Wiesbaden Hauptbahnhof", T0)
-    stops.remove_stop(conn, e.rowid)
+    stops.delete_stop(conn, e.rowid, T0)
     stop = Stop("", "Wiesbaden Hauptbahnhof")
     assert stops.record_result(conn, stop, _result("", board=("3006907",)), T0) is None
     known = Stop("3011016", "Gießen Bahnhof")  # Datei-Haltestelle ohne Tabelleneintrag: wie bisher speichern

@@ -4,7 +4,10 @@
   bei der nächsten Messung aus der StationBoard-Anfrage; bis dahin „wird eingerichtet“.
 - Einträge aus [[stops]] in monitor.toml werden übernommen, wenn es sie (gleiche ID oder gleicher Name) noch
   nicht gibt. Deaktivieren im Dashboard bleibt bestehen, auch wenn die Haltestelle noch in der Datei steht.
-- Haltestellen mit Messdaten werden nur deaktiviert, nie gelöscht (Verlauf bleibt erhalten).
+- Löschen blendet eine Haltestelle aus (nicht mehr gemessen, nicht mehr in der Liste); ihre Messdaten bleiben,
+  und die Datei legt sie nicht wieder an. Wird derselbe Name neu angelegt, kommt sie mit ihrem Verlauf zurück.
+  Haltestellen ohne HAFAS-ID (Tippfehler) werden wirklich entfernt.
+- Deaktivieren/Löschen beendet ihre Alarme still (ohne OK-Mail; „Echtzeit wieder da“ wäre falsch).
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from rmv_monitor import alerts
 from rmv_monitor.config import Config, Stop
 from rmv_monitor.db import RunResult, to_db_ts
 
@@ -69,21 +73,31 @@ def _has_table(conn: sqlite3.Connection) -> bool:
 
 
 def list_stops(conn: sqlite3.Connection) -> list[StopEntry]:
-    """Alle Haltestellen in Anlage-Reihenfolge."""
+    """Alle (nicht gelöschten) Haltestellen in Anlage-Reihenfolge."""
     if not _has_table(conn):
         return []
-    rows = conn.execute("SELECT id, name, hafas_id, active, note FROM stops ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT id, name, hafas_id, active, note FROM stops WHERE deleted = 0 ORDER BY id"
+    ).fetchall()
     return [_entry(r) for r in rows]
 
 
 def get(conn: sqlite3.Connection, rowid: int) -> StopEntry:
-    r = conn.execute("SELECT id, name, hafas_id, active, note FROM stops WHERE id = ?", (rowid,)).fetchone()
+    r = conn.execute(
+        "SELECT id, name, hafas_id, active, note FROM stops WHERE id = ? AND deleted = 0", (rowid,)
+    ).fetchone()
     if r is None:
         raise StopError("Diese Haltestelle gibt es nicht (mehr).")
     return _entry(r)
 
 
+def _is_deleted(conn: sqlite3.Connection, rowid: int) -> bool:
+    r = conn.execute("SELECT deleted FROM stops WHERE id = ?", (rowid,)).fetchone()
+    return bool(r and r["deleted"])
+
+
 def _by_key(conn: sqlite3.Connection, name: str) -> StopEntry | None:
+    """Auch gelöschte (damit die Datei sie nicht wieder anlegt)."""
     r = conn.execute(
         "SELECT id, name, hafas_id, active, note FROM stops WHERE name_key = ?", (_key(name),)
     ).fetchone()
@@ -112,6 +126,15 @@ def _insert(conn: sqlite3.Connection, name: str, hafas_id: str | None, now: date
 def add_stop(conn: sqlite3.Connection, raw_name: str, now: datetime) -> StopEntry:
     name = normalize_name(raw_name)
     existing = _by_key(conn, name)
+    if existing and _is_deleted(conn, existing.rowid):
+        ts = to_db_ts(now)
+        with conn:
+            conn.execute(
+                "UPDATE stops SET deleted = 0, active = 1, note = '', updated_ts = ? WHERE id = ?",
+                (ts, existing.rowid),
+            )
+        log.info("Gelöschte Haltestelle wieder angelegt: %s (%s)", existing.name, existing.hafas_id)
+        return get(conn, existing.rowid)
     if existing:
         state = "" if existing.active else " (deaktiviert – dort wieder aktivieren)"
         raise StopError(f"„{existing.name}“ gibt es schon{state}.")
@@ -127,6 +150,18 @@ _UPDATES = {
 }
 
 
+def _end_alarms(conn: sqlite3.Connection, entry: StopEntry, now: datetime) -> None:
+    """Alarme einer abgeschalteten Haltestelle still beenden; Sammelalarm, wenn weniger als 2 übrig sind."""
+    if entry.hafas_id:
+        keys = [f"no_rt_stop:{entry.hafas_id}", f"collector:{entry.hafas_id}"]
+        alerts.end_silently(conn, keys, now, "beendet (Haltestelle entfernt)")
+    remaining = conn.execute(
+        "SELECT COUNT(*) FROM stops WHERE active = 1 AND deleted = 0 AND hafas_id IS NOT NULL"
+    ).fetchone()[0]
+    if remaining < 2:
+        alerts.end_silently(conn, ["no_rt_all"], now, "beendet (weniger als 2 Haltestellen aktiv)")
+
+
 def _update(conn: sqlite3.Connection, rowid: int, now: datetime, **fields: object) -> None:
     unknown = set(fields) - set(_UPDATES)
     if not fields or unknown:
@@ -139,6 +174,9 @@ def _update(conn: sqlite3.Connection, rowid: int, now: datetime, **fields: objec
 
 def set_active(conn: sqlite3.Connection, rowid: int, active: bool, now: datetime) -> None:
     _update(conn, rowid, now, active=int(active))
+    if not active:
+        with conn:
+            _end_alarms(conn, get(conn, rowid), now)
     log.info("Haltestelle %s: %s", get(conn, rowid).name, "aktiviert" if active else "deaktiviert")
 
 
@@ -150,14 +188,21 @@ def set_hafas_id(conn: sqlite3.Connection, rowid: int, hafas_id: str, now: datet
     _update(conn, rowid, now, hafas_id=hafas_id, note="")
 
 
-def remove_stop(conn: sqlite3.Connection, rowid: int) -> None:
-    """Nur Haltestellen ohne HAFAS-ID (also ohne Messdaten) löschen, z. B. nach einem Tippfehler."""
+def delete_stop(conn: sqlite3.Connection, rowid: int, now: datetime) -> None:
+    """Löschen: ohne HAFAS-ID wirklich entfernen, sonst ausblenden (Messdaten bleiben erhalten)."""
     entry = get(conn, rowid)
-    if not entry.pending:
-        raise StopError(f"„{entry.name}“ hat schon Messdaten – bitte deaktivieren statt entfernen.")
     with conn:
-        conn.execute("DELETE FROM stops WHERE id = ? AND hafas_id IS NULL", (rowid,))
-    log.info("Haltestelle entfernt: %s", entry.name)
+        if entry.pending:
+            conn.execute("DELETE FROM stops WHERE id = ? AND hafas_id IS NULL", (rowid,))
+        else:
+            conn.execute(
+                "UPDATE stops SET deleted = 1, active = 0, updated_ts = ? WHERE id = ?",
+                (to_db_ts(now), rowid),
+            )
+            _end_alarms(conn, entry, now)
+    log.info(
+        "Haltestelle gelöscht: %s%s", entry.name, "" if entry.pending else " (Messdaten bleiben erhalten)"
+    )
 
 
 def sync_from_config(conn: sqlite3.Connection, cfg: Config, now: datetime) -> int:
@@ -208,8 +253,12 @@ def record_result(conn: sqlite3.Connection, stop: Stop, result: RunResult, now: 
         new_id = ids[0]
         other = _by_hafas_id(conn, new_id)
         if other and other.rowid != entry.rowid:
+            gone = " – gelöscht, unter diesem Namen neu anlegen" if _is_deleted(conn, other.rowid) else ""
             set_note(
-                conn, entry.rowid, f"Diese Haltestelle gibt es schon als „{other.name}“ ({new_id}).", now
+                conn,
+                entry.rowid,
+                f"Diese Haltestelle gibt es schon als „{other.name}“ ({new_id}{gone}).",
+                now,
             )
             return None
         set_hafas_id(conn, entry.rowid, new_id, now)

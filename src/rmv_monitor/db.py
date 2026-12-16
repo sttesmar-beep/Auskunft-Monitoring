@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -87,6 +87,12 @@ _MIGRATIONS: dict[int, str] = {
         old_value  TEXT,
         new_value  TEXT
     );
+    """,
+    # 4: Haltestellen löschen (ausgeblendet, Messdaten bleiben; Datei legt sie nicht wieder an) und
+    #    still beendete Alarme (ohne OK-Mail, z. B. weil die Haltestelle entfernt wurde).
+    4: """
+    ALTER TABLE stops ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE alerts ADD COLUMN end_note TEXT;
     """,
 }
 

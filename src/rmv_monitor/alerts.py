@@ -73,6 +73,30 @@ def _no_rt_streak(usable: list[metrics.StopRun], now: datetime, minutes: int) ->
     return streak
 
 
+def no_rt_all_detail(n_stops: int, minutes: int) -> str:
+    return (
+        f"an allen {n_stops} Haltestellen seit mindestens {minutes} min keine Prognose – "
+        "Echtzeitsystem im Hintergrund prüfen"
+    )
+
+
+def probe_mails(n_stops: int, minutes: int, now: datetime, tz: tzinfo) -> list[tuple[str, str]]:
+    """Probealarm: ALARM- und OK-Mail „Keine Echtzeit an allen Haltestellen“ wie im Ernstfall, als PROBE
+    gekennzeichnet. Ändert keinen Alarmzustand."""
+    since = now - timedelta(minutes=20)
+    f = Finding(
+        "no_rt_all", "no_rt_all", "alle Haltestellen", no_rt_all_detail(n_stops, minutes), since=since
+    )
+    notes = [
+        Notification(new=[f], reminders=[], resolved=[]),
+        Notification(new=[], reminders=[], resolved=[replace(f, until=now)]),
+    ]
+    head = "PROBEALARM aus dem Dashboard – es liegt keine Störung vor.\n\n"
+    return [
+        (n.subject().replace("[RMV-Monitor]", "[RMV-Monitor] PROBE –", 1), head + n.body(tz)) for n in notes
+    ]
+
+
 def _active_since(conn: sqlite3.Connection) -> dict[str, datetime]:
     return {
         r["key"]: from_db_ts(r["first_ts"])
@@ -172,10 +196,7 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
                 key="no_rt_all",
                 kind="no_rt_all",
                 subject="alle Haltestellen",
-                detail=(
-                    f"an allen {len(cfg.stops)} Haltestellen seit mindestens {a.no_rt_all_minutes} min "
-                    "keine Prognose – Echtzeitsystem im Hintergrund prüfen"
-                ),
+                detail=no_rt_all_detail(len(cfg.stops), a.no_rt_all_minutes),
             )
         )
 
@@ -368,7 +389,7 @@ def update_state(
                     "resolved_ts) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL) "
                     "ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, subject=excluded.subject, "
                     "detail=excluded.detail, first_ts=excluded.first_ts, last_seen_ts=excluded.last_seen_ts, "
-                    "last_sent_ts=NULL, resolved_ts=NULL",
+                    "last_sent_ts=NULL, resolved_ts=NULL, end_note=NULL",
                     (key, f.kind, f.subject, f.detail, ts, ts),
                 )
                 new.append(replace(f, since=now))
@@ -403,10 +424,27 @@ def mark_sent(conn: sqlite3.Connection, note: Notification, now: datetime) -> No
         )
 
 
+def end_silently(conn: sqlite3.Connection, keys: list[str], now: datetime, note: str) -> int:
+    """Alarme ohne OK-Mail beenden (z. B. Haltestelle entfernt: „Echtzeit wieder da“ wäre falsch).
+
+    Läuft innerhalb der Transaktion des Aufrufers. Liefert die Zahl der beendeten Alarme.
+    """
+    n = 0
+    for key in sorted(set(keys)):
+        cur = conn.execute(
+            "UPDATE alerts SET resolved_ts = ?, end_note = ? WHERE key = ? AND resolved_ts IS NULL",
+            (to_db_ts(now), note, key),
+        )
+        n += cur.rowcount
+    if n:
+        log.info("%d Alarme still beendet: %s", n, note)
+    return n
+
+
 def recent_alerts(conn: sqlite3.Connection, since: datetime) -> list[sqlite3.Row]:
     """Aktive und seit `since` behobene Alarme, neueste zuerst (je Alarm die letzte Störung)."""
     return conn.execute(
-        "SELECT key, kind, subject, detail, first_ts, resolved_ts, last_sent_ts FROM alerts "
+        "SELECT key, kind, subject, detail, first_ts, resolved_ts, last_sent_ts, end_note FROM alerts "
         "WHERE resolved_ts IS NULL OR resolved_ts >= ? ORDER BY first_ts DESC, key",
         (to_db_ts(since),),
     ).fetchall()

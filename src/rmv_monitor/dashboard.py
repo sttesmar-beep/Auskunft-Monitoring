@@ -83,12 +83,13 @@ def stop_lights(
 def _flash(kind: str, text: str) -> None:
     """Meldung über den nächsten Seitenaufbau hinweg merken (st.rerun löscht sonst alles)."""
     st.session_state["stop_msg"] = (kind, text)
+    st.session_state["stops_open"] = True  # Bereich bleibt danach offen (sonst klappt er beim Haken zu)
 
 
 def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
-    """Haltestellen hinzufügen (nur Name), aktivieren/deaktivieren, ohne Messdaten entfernen."""
+    """Haltestellen hinzufügen (nur Name), aktivieren/deaktivieren, löschen (Messdaten bleiben)."""
     msg = st.session_state.pop("stop_msg", None)
-    with st.expander("Haltestellen verwalten", expanded=msg is not None):
+    with st.expander("Haltestellen verwalten", expanded=st.session_state.get("stops_open", False)):
         if msg:
             {"success": st.success, "error": st.error}[msg[0]](msg[1])
         with st.form("new_stop", clear_on_submit=True):
@@ -104,11 +105,14 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
                 except stops.StopError as exc:
                     _flash("error", str(exc))
                 else:
-                    _flash(
-                        "success",
-                        f"„{entry.name}“ angelegt – die HAFAS-ID ermittelt der Collector "
-                        "bei der nächsten Messung.",
-                    )
+                    if entry.hafas_id:
+                        text = f"„{entry.name}“ wiederhergestellt (HAFAS-ID {entry.hafas_id}, mit Verlauf)."
+                    else:
+                        text = (
+                            f"„{entry.name}“ angelegt – die HAFAS-ID ermittelt der Collector "
+                            "bei der nächsten Messung."
+                        )
+                    _flash("success", text)
                 st.rerun()
         entries = stops.list_stops(conn)
         if not entries:
@@ -137,24 +141,34 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
         chosen = by_id.get(picked) if picked is not None else None
         if chosen is None:
             return
+        if st.session_state.get("confirm_for") != chosen.rowid:  # Bestätigung gilt nur für diese Haltestelle
+            st.session_state["confirm_delete"] = False
+            st.session_state["confirm_for"] = chosen.rowid
         c1, c2 = st.columns(2)
         if c1.button("Deaktivieren" if chosen.active else "Aktivieren", key="toggle_stop"):
             stops.set_active(conn, chosen.rowid, not chosen.active, now)
             _flash("success", f"„{chosen.name}“ {'deaktiviert' if chosen.active else 'aktiviert'}.")
             st.rerun()
-        if c2.button(
-            "Entfernen",
-            key="remove_stop",
-            disabled=not chosen.pending,
-            help="Nur ohne HAFAS-ID möglich; Haltestellen mit Messdaten werden deaktiviert.",
-        ):
-            try:
-                stops.remove_stop(conn, chosen.rowid)
-            except stops.StopError as exc:
-                _flash("error", str(exc))
-            else:
-                _flash("success", f"„{chosen.name}“ entfernt.")
-            st.rerun()
+        with c2:
+            confirmed = st.checkbox(f"Ja, „{chosen.name}“ wirklich löschen", key="confirm_delete")
+            if st.button(
+                "Löschen",
+                key="delete_stop",
+                help="Wird nicht mehr gemessen und verschwindet aus der Liste. Messdaten bleiben erhalten; "
+                "derselbe Name neu angelegt holt die Haltestelle mit ihrem Verlauf zurück.",
+            ):
+                if not confirmed:
+                    _flash("error", "Bitte das Löschen erst mit dem Haken bestätigen.")
+                else:
+                    try:
+                        stops.delete_stop(conn, chosen.rowid, now)
+                    except stops.StopError as exc:
+                        _flash("error", str(exc))
+                    else:
+                        kept = "" if chosen.pending else " – Messdaten bleiben erhalten"
+                        _flash("success", f"„{chosen.name}“ gelöscht{kept}.")
+                    st.session_state.pop("confirm_for", None)
+                st.rerun()
 
 
 SETTINGS_MSG = "settings_msg"
@@ -163,6 +177,7 @@ _WIDGET_PREFIXES = ("set_", "on_", "mail_")
 
 def _settings_flash(kind: str, text: str) -> None:
     st.session_state[SETTINGS_MSG] = (kind, text)
+    st.session_state["settings_open"] = True
 
 
 def _forget_form_values() -> None:
@@ -194,7 +209,7 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
     msg = st.session_state.pop(SETTINGS_MSG, None)
     eff = settings.apply(conn, file_cfg)
     mail = settings.mail_config(conn, config.mail_config())
-    with st.expander("Alarme & Benachrichtigung", expanded=msg is not None):
+    with st.expander("Alarme & Benachrichtigung", expanded=st.session_state.get("settings_open", False)):
         if msg:
             {"success": st.success, "error": st.error}[msg[0]](msg[1])
         if not (mail.host and mail.sender):
@@ -272,7 +287,30 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
                     _forget_form_values()
                 st.rerun()
 
-        c1, c2 = st.columns(2)
+        c1, c2, c3 = st.columns(3)
+        if c3.button(
+            "Probealarm senden",
+            key="probe_alarm",
+            help="Schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Mail dazu, als PROBE markiert.",
+        ):
+            if not mail.configured:
+                _settings_flash(
+                    "error", "Mailversand nicht eingerichtet (SMTP-Zugang oder Empfänger fehlen)."
+                )
+            else:
+                n_stops = len(stops.effective(conn, eff, sync=False)[0].stops)
+                try:
+                    for subject, body in alerts.probe_mails(
+                        n_stops, eff.alerts.no_rt_all_minutes, now, eff.tz
+                    ):
+                        mailer.send_mail(mail, subject, body)
+                except Exception as exc:  # Meldung des Mailservers anzeigen (enthält kein Passwort)
+                    _settings_flash("error", f"Probealarm fehlgeschlagen: {type(exc).__name__}: {exc}")
+                else:
+                    _settings_flash(
+                        "success", f"Probealarm gesendet (2 Mails) an {len(mail.recipients)} Empfänger."
+                    )
+            st.rerun()
         if c1.button("Testmail senden", key="test_mail"):
             if not mail.configured:
                 _settings_flash(
@@ -328,6 +366,7 @@ def alarm_history(rows: list[sqlite3.Row], tz: tzinfo, now: datetime) -> list[di
                 "Beginn": start.astimezone(tz).strftime("%d.%m. %H:%M"),
                 "Ende": end.astimezone(tz).strftime("%d.%m. %H:%M") if end else "aktiv",
                 "Dauer": alerts.duration_text((end or now) - start),
+                "Grund": r["end_note"] or ("behoben" if end else ""),
                 "per Mail": "ja" if r["last_sent_ts"] else "nein",
                 "Details": r["detail"],
             }

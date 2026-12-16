@@ -46,10 +46,17 @@ Im Dashboard unter **„Haltestellen verwalten“**:
 - **Hinzufügen:** nur den Namen eintragen, **genau** wie er in der RMV-Auskunft als Vorschlag erscheint
   (z. B. „Wiesbaden Hauptbahnhof“). Bei der nächsten Messung (spätestens nach einem Takt) sucht der Collector den
   Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“;
-  dann den Eintrag entfernen und mit dem richtigen Namen neu anlegen.
+  dann den Eintrag löschen und mit dem richtigen Namen neu anlegen.
 - **Deaktivieren/Aktivieren:** deaktivierte Haltestellen werden nicht mehr gemessen und zählen für keinen Alarm;
   der Verlauf bleibt erhalten.
-- **Entfernen:** nur solange noch keine HAFAS-ID ermittelt ist (Messdaten werden nie gelöscht).
+- **Löschen** (mit Haken „Ja, wirklich löschen“): die Haltestelle wird nicht mehr gemessen und verschwindet aus
+  Liste und Ampel. Ihre **Messdaten bleiben erhalten** (Quoten der Vergangenheit stimmen weiter), und
+  `monitor.toml` legt sie nicht wieder an. Wird derselbe Name neu angelegt, kommt sie mit HAFAS-ID und Verlauf
+  zurück. Haltestellen ohne HAFAS-ID (z. B. Tippfehler) werden ganz entfernt.
+- **Alarme beim Deaktivieren/Löschen:** laufende Alarme dieser Haltestelle werden **still beendet** (keine
+  OK-Mail, denn die Echtzeit ist ja nicht wieder da); im Reiter „Alarme 7 Tage“ steht als Grund
+  „beendet (Haltestelle entfernt)“. Sind danach weniger als 2 Haltestellen aktiv, endet auch „Keine Echtzeit an
+  allen Haltestellen“ still.
 - Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
   Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
@@ -59,7 +66,9 @@ Im Dashboard unter **„Alarme & Benachrichtigung“**:
 - Schwellen (z. B. „Keine Echtzeit an allen Haltestellen: nach 15 Minuten“), Erinnerung nach Stunden,
 - **Mail-Empfänger** (mit Komma getrennt; leer = `MAIL_TO` aus `monitor.env`),
 - Messtakt (im Dashboard mindestens 10 min), Betriebszeit und Wochentage,
-- **Testmail senden** und **Alle Einstellungen auf Standard** (dann gilt wieder `monitor.toml`).
+- **Testmail senden**, **Probealarm senden** (schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Mail
+  dazu, genau wie im Ernstfall, mit `PROBE` im Betreff; der Alarmzustand bleibt unberührt) und
+  **Alle Einstellungen auf Standard** (dann gilt wieder `monitor.toml`).
 
 Gespeichert wird nur, was von `monitor.toml` abweicht; jede Änderung steht im **Änderungsprotokoll** darunter.
 Der Collector übernimmt Änderungen beim nächsten Takt, ohne Neustart.
