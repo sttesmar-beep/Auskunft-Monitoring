@@ -49,6 +49,45 @@ if (localStorage.getItem('consent')) {
 }
 </script></body></html>"""
 
+# Nachbildung der RMV-Auskunft (HAFAS Lyra) nach dem Serverlauf vom 16.12.2026:
+# - Daten per POST an /auskunft/gate?rnd=… (nicht mgate), zuerst ServerInfo, dann StationBoard
+# - registriert einen Service Worker, der die Badge-Schnittstelle nutzt (ließ Headless-Chromium abstürzen)
+# - lädt Ballast: Bilder, Kartenkachel, Schrift, Werbebanner von rmv.trm.digital
+# - Cookie-Dialog erscheint erst nach der Tafel
+LYRA_HTML = """<!doctype html><html><head><style>
+@font-face { font-family: Rmv; src: url('/auskunft/rmv/app/fonts/rmv.woff2'); }
+body { font-family: Rmv, sans-serif; }
+</style></head><body>
+<div id="tafel"></div>
+<img src="/auskunft/rmv/app/img/logo.png"><img src="https://tile.openstreetmap.org/12/2138/1388.png">
+<div id="cookies" hidden><p>Cookie Einstellungen</p>
+  <button>Auswahl bestätigen</button><button>Alle bestätigen</button></div>
+<script src="https://rmv.trm.digital/banner-lib/banner.js"></script>
+<script>
+const TAFEL = %s;
+const gate = (meth) => fetch('/auskunft/gate?rnd=' + Date.now(),
+  {method: 'POST', body: JSON.stringify({svcReqL: [{meth}]})}).then(r => r.text());
+(async () => {
+  let sw = 'nicht unterstützt';
+  try {
+    if (navigator.serviceWorker) {
+      await navigator.serviceWorker.register('/auskunft/rmv/app/sw.js'); sw = 'aktiv';
+    }
+  } catch (e) { sw = 'blockiert'; }
+  fetch('/sw-status?' + encodeURIComponent(sw));
+  await gate('ServerInfo');
+  await gate('StationBoard');
+  document.getElementById('tafel').innerText = TAFEL;
+  document.querySelectorAll('button').forEach(b => b.onclick = () => {
+    document.getElementById('cookies').hidden = true;
+  });
+  setTimeout(() => { document.getElementById('cookies').hidden = false; }, 300);
+})();
+</script></body></html>"""
+
+SW_JS = "self.addEventListener('activate', () => { if (navigator.setAppBadge) navigator.setAppBadge(1); });"
+SERVER_INFO = '{"svcResL": [{"meth": "ServerInfo", "err": "OK", "res": {}}]}'
+
 
 def _hook(
     app_status: int,
@@ -56,12 +95,18 @@ def _hook(
     mgate_status: int = 200,
     html: str = APP_HTML,
     seen: list[str] | None = None,
+    log: dict[str, list[str]] | None = None,
 ) -> Callable[[BrowserContext], None]:
     import json
 
     tafel = (DATA_DIR / "tafel.txt").read_text(encoding="utf-8")
 
+    def note(kind: str, route: Route) -> None:
+        if log is not None:
+            log.setdefault(kind, []).append(route.request.url)
+
     def app(route: Route) -> None:
+        note("document", route)
         route.fulfill(
             status=app_status, content_type="text/html; charset=utf-8", body=html % json.dumps(tafel)
         )
@@ -74,10 +119,32 @@ def _hook(
     def mgate(route: Route) -> None:
         route.fulfill(status=mgate_status, content_type="application/json", body=mgate_body)
 
+    def gate(route: Route) -> None:
+        note("gate", route)
+        body = SERVER_INFO if "ServerInfo" in (route.request.post_data or "") else mgate_body
+        route.fulfill(status=mgate_status, content_type="application/json", body=body)
+
+    def ballast(route: Route) -> None:
+        note("ballast", route)
+        route.fulfill(status=200, body=b"")
+
+    def sw(route: Route) -> None:
+        note("sw", route)
+        route.fulfill(status=200, content_type="text/javascript", body=SW_JS)
+
+    def sw_status(route: Route) -> None:
+        note("sw_status", route)
+        route.fulfill(status=204, body=b"")
+
     def hook(ctx: BrowserContext) -> None:
-        ctx.route("**/auskunft/bin/jp/mgate.exe*", mgate)
-        ctx.route("**/matomo.js", matomo)
         ctx.route("https://www.rmv.de/auskunft/rmv/app/**", app)
+        ctx.route("**/auskunft/bin/jp/mgate.exe*", mgate)
+        ctx.route("**/auskunft/gate?*", gate)
+        ctx.route("**/matomo.js", matomo)
+        ctx.route("**/auskunft/rmv/app/sw.js", sw)
+        ctx.route("**/sw-status?*", sw_status)
+        for pattern in ("**/*.png", "**/*.woff2", "https://rmv.trm.digital/**"):
+            ctx.route(pattern, ballast)
 
     return hook
 
@@ -118,6 +185,20 @@ def test_cookie_dialog_only_necessary_cookies(fast_cfg: Config) -> None:
     res = _collect(fast_cfg, _hook(200, body, html=CONSENT_HTML, seen=seen))
     assert res.ok and res.source == "net" and len(res.departures) == 6
     assert seen == []  # „Auswahl bestätigen“ ohne Zusatz-Cookies -> keine Webanalyse geladen
+
+
+def test_lyra_gate_service_worker_and_ballast(fast_cfg: Config, tmp_path: Path) -> None:
+    """Nachstellung des ersten echten Serverlaufs: Daten über /auskunft/gate, Service Worker, Ballast."""
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    log: dict[str, list[str]] = {}
+    res = _collect(fast_cfg, _hook(200, body, html=LYRA_HTML, log=log), debug=tmp_path / "debug")
+    assert res.ok and res.source == "net" and len(res.departures) == 6, (res.error, log)
+    assert len(log["gate"]) == 2  # ServerInfo + StationBoard
+    assert len(log["document"]) == 1  # Tafel kam vor dem Cookie-Dialog -> kein Neuladen
+    assert "sw" not in log, log  # Service Worker blockiert
+    assert "ballast" not in log, log  # Bilder, Kacheln, Schriften, Banner nicht geladen
+    requests = next((tmp_path / "debug").glob("*_requests.txt")).read_text(encoding="utf-8")
+    assert "HAFAS ServerInfo <- " in requests and "StationBoard <- " in requests
 
 
 def test_dom_fallback(fast_cfg: Config) -> None:

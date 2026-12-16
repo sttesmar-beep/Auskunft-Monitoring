@@ -79,6 +79,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 - Besonderheiten:
   - Kennzahlen nur in `src/rmv_monitor/metrics.py` berechnen.
   - Playwright-Version in `pyproject.toml` und Basis-Image im `Dockerfile` nur gemeinsam ändern (Test prüft das).
+  - RMV-Auskunft = HAFAS Lyra: Daten per POST an `https://www.rmv.de/auskunft/gate`, Cookie-Dialog, Service Worker
+    (muss blockiert werden, sonst „Page crashed“). Siehe Kopfkommentar `collector.py`.
   - HAFAS-Feldzuordnung (`hafas.py`) und DOM-Fallback (`dom.py`) sind noch **nicht mit echten Daten verifiziert**:
     erst `rmv-monitor collect --debug` auf dem Server, dann Parser + Testdaten in `tests/daten/` anpassen.
   - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).

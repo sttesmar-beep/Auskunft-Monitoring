@@ -4,6 +4,8 @@ Warum etwas so gebaut ist. Neueste oben. Je Eintrag: Datum · Entscheidung · Be
 
 | Datum | Entscheidung | Begründung | Verworfen |
 |---|---|---|---|
+| 2026-12-16 | HAFAS-Antworten an `/auskunft/gate` und `mgate` erkennen, ausgewertet nach Inhalt (`svcResL`) | Serverlauf zeigte: RMV-Auskunft (HAFAS Lyra) nutzt `/auskunft/gate`, nicht `mgate` wie im Konzept angenommen | nur URL-Filter `mgate` |
+| 2026-12-16 | Service Worker im Collector blockieren; Bilder, Schriften, Medien, Kartenkacheln, Werbebanner (`rmv.trm.digital`) und Matomo nicht laden; bei Absturz einmal neu versuchen | Service Worker der Web-App nutzt die Badge-Schnittstelle, Headless-Chromium beendet die Seite („Page crashed“); Ballast kostet auf dem 1-Kern-Server Zeit und belastet rmv.de | `--disable-gpu` (war nicht die Ursache), mehr Speicher |
 | 2026-12-16 | Cookie-Dialog der RMV-Auskunft mit „Auswahl bestätigen“ (nur erforderliche Cookies), danach Tafel neu laden | Dialog blockiert sonst die Tafel (erster Serverlauf: 0 Abfahrten); keine Webanalyse, damit automatische Abrufe die RMV-Statistik nicht verfälschen | „Alle bestätigen“ (nur Rückfall) |
 | 2026-12-16 | Update mit Image-Tags `kandidat` → `latest`, alter Stand als `vorher` | Rücksprung ohne Neubau in Sekunden | Neubau des alten Stands beim Rücksprung (langsam, kann selbst scheitern) |
 | 2026-12-16 | uv-Installation im Image per PyPI statt `COPY --from=ghcr.io/astral-sh/uv` | gleiche Quelle wie alle Pakete; ghcr-Blobs in manchen Netzen gesperrt | uv-Image von ghcr |
