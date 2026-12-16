@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from rmv_monitor import alerts, config, db, settings
+from rmv_monitor import alerts, config, db, settings, teams
 from rmv_monitor import stops as stops_mod
 from rmv_monitor.collector import Collector
 from rmv_monitor.config import Config, Schedule, Stop
@@ -126,7 +126,9 @@ def check_alerts(cfg: Config, db_file: Path, now: datetime) -> alerts.Notificati
     with db.opened(db_file) as conn:
         mail_cfg = settings.mail_config(conn, config.mail_config())  # Empfänger aus dem Dashboard
         send = (lambda s, b: send_mail(mail_cfg, s, b)) if mail_cfg.configured else None
-        return alerts.run_alerts(conn, cfg, now, send)
+        url = config.teams_url()
+        to_teams = (lambda s, b: teams.send_teams(url, s, b)) if url else None
+        return alerts.run_alerts(conn, cfg, now, send, teams=to_teams)
 
 
 def mail_config_for(db_file: Path) -> config.MailConfig:

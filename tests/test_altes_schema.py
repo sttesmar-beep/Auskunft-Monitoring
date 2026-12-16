@@ -46,8 +46,8 @@ def _old_db(path: Path, version: int) -> None:
 @pytest.mark.parametrize("version", range(1, db.SCHEMA_VERSION))
 @pytest.mark.parametrize(
     "args",
-    [["selfcheck"], ["alerts", "--dry-run"], ["health"], ["check-config"]],
-    ids=["selfcheck", "alerts-dry-run", "health", "check-config"],
+    [["selfcheck"], ["alerts", "--dry-run"], ["health"], ["check-config"], ["lagebericht"]],
+    ids=["selfcheck", "alerts-dry-run", "health", "check-config", "lagebericht"],
 )
 def test_readonly_commands_work_with_older_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int, args: list[str]

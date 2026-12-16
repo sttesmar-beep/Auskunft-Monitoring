@@ -301,3 +301,67 @@ def test_dashboard_history_shows_silent_end(cfg: Config, conn: sqlite3.Connectio
     at = AppTest.from_file(APP, default_timeout=60).run()
     table = _table_with(at, "Ende")
     assert list(table["Grund"]) == ["beendet (Haltestelle entfernt)"]
+
+
+TEAMS_URL = "https://example.webhook.office.com/workflows/abc?sig=geheim"
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_teams(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Teams: Hinweis ohne Einrichtung, Spalte „per Teams“, Testnachricht, Probealarm auch an Teams."""
+    from rmv_monitor import settings, teams
+
+    path = Path(os.environ["RMV_MONITOR_DB"])
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert any("Teams nicht eingerichtet" in i.value for i in at.info)
+    at.button(key="test_teams").click()
+    at.run()
+    assert any("TEAMS_WEBHOOK_URL" in e.value for e in at.error)
+
+    monkeypatch.setenv("TEAMS_WEBHOOK_URL", TEAMS_URL)
+    sent: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(teams, "send_teams", lambda u, s, b, **_k: sent.append((u, s, b)))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert any("Teams ist eingerichtet" in i.value for i in at.info)
+    assert all("sig=geheim" not in m.value for m in [*at.info, *at.markdown, *at.caption])  # Geheimnis
+    assert at.checkbox(key="teams_no_rt_all").value and not at.checkbox(key="teams_outage").value
+    at.checkbox(key="teams_outage").check()
+    at.button(key=SAVE).click()
+    at.run()
+    with db.opened(path, readonly=True) as conn:
+        assert "outage" in settings.stored(conn)["alerts.teams_kinds"]
+    at = AppTest.from_file(APP, default_timeout=60).run()  # neu geladen: Teams und Mail getrennt
+    assert at.checkbox(key="teams_outage").value and not at.checkbox(key="mail_outage").value
+
+    at.button(key="test_teams").click()
+    at.run()
+    assert sent[-1][:2] == (TEAMS_URL, "[RMV-Monitor] Testnachricht")
+    assert any("Testnachricht an Teams gesendet" in s.value for s in at.success)
+
+    sent.clear()
+    at.button(key="probe_alarm").click()  # ohne Mail-Einrichtung: nur Teams
+    at.run()
+    assert not at.exception, at.exception
+    assert [s for _u, s, _b in sent] == [
+        "[RMV-Monitor] PROBE – ALARM: Keine Echtzeit an allen Haltestellen – alle Haltestellen",
+        "[RMV-Monitor] PROBE – OK: Echtzeit wieder da – alle Haltestellen",
+    ]
+    assert any("Probealarm gesendet" in s.value for s in at.success)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_teams_error_is_shown_without_url(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rmv_monitor import teams
+
+    monkeypatch.setenv("TEAMS_WEBHOOK_URL", TEAMS_URL)
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise OSError("HTTP Error 400: Bad Request")
+
+    monkeypatch.setattr(teams, "send_teams", boom)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.button(key="test_teams").click()
+    at.run()
+    assert any("400" in e.value for e in at.error)
+    assert all("sig=geheim" not in e.value for e in at.error)

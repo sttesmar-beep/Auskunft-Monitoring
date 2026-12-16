@@ -82,6 +82,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("alerts.reminder_hours", "Erinnerung an aktive Alarme nach Stunden", "int", 1, 168),
     Setting("alerts.off_kinds", "Abgeschaltete Alarmarten", "kinds"),
     Setting("alerts.mail_kinds", "Alarmarten per Mail", "kinds"),
+    Setting("alerts.teams_kinds", "Alarmarten per Teams", "kinds"),
     Setting("mail.recipients", "Mail-Empfänger", "emails"),
 )
 BY_KEY = {s.key: s for s in SETTINGS}

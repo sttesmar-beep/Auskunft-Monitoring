@@ -56,6 +56,7 @@ class Finding:
     detail: str
     since: datetime | None = field(default=None, compare=False)  # Beginn (aus dem Alarmzustand)
     until: datetime | None = field(default=None, compare=False)  # Ende (nur bei behobenen Alarmen)
+    channels: tuple[str, ...] = field(default=(), compare=False)  # behoben: wohin der Alarm ging
 
 
 def _pct(q: float | None) -> str:
@@ -394,6 +395,15 @@ class Notification:
             resolved=list(self.resolved),
         )
 
+    def for_channel(self, channel: str, kinds: tuple[str, ...]) -> Notification:
+        """Was ein Kanal bekommt: neue Alarme/Erinnerungen seiner Alarmarten, OK-Meldungen nur für Alarme,
+        die über diesen Kanal gemeldet wurden."""
+        return Notification(
+            new=[f for f in self.new if f.kind in kinds],
+            reminders=[f for f in self.reminders if f.kind in kinds],
+            resolved=[f for f in self.resolved if channel in f.channels],
+        )
+
     def subject(self) -> str:
         prefix = "[RMV-Monitor]"
         items = self.new + self.reminders + self.resolved
@@ -467,7 +477,7 @@ def update_state(
                     "resolved_ts) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL) "
                     "ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, subject=excluded.subject, "
                     "detail=excluded.detail, first_ts=excluded.first_ts, last_seen_ts=excluded.last_seen_ts, "
-                    "last_sent_ts=NULL, resolved_ts=NULL, end_note=NULL",
+                    "last_sent_ts=NULL, resolved_ts=NULL, end_note=NULL, sent_via=NULL",
                     (key, f.kind, f.subject, f.detail, ts, ts),
                 )
                 new.append(replace(f, since=now))
@@ -489,17 +499,31 @@ def update_state(
                         row["detail"],
                         since=from_db_ts(row["first_ts"]),
                         until=now,
+                        channels=_channels(row["sent_via"]),
                     )
                 )
     return Notification(new=new, reminders=reminders, resolved=resolved)
 
 
-def mark_sent(conn: sqlite3.Connection, note: Notification, now: datetime) -> None:
-    keys = [f.key for f in note.new + note.reminders]
+def _channels(sent_via: str | None) -> tuple[str, ...]:
+    """Kanäle eines gemeldeten Alarms; vor Schema 5 gemeldete (NULL) gingen per Mail."""
+    if sent_via is None:
+        return ("mail",)
+    return tuple(c for c in sent_via.split(",") if c)
+
+
+def mark_sent(conn: sqlite3.Connection, note: Notification, now: datetime, channel: str = "mail") -> None:
+    """Als gemeldet vermerken, mit Kanal (für die spätere OK-Meldung)."""
+    keys = sorted({f.key for f in note.new + note.reminders})
     with conn:
-        conn.executemany(
-            "UPDATE alerts SET last_sent_ts = ? WHERE key = ?", [(to_db_ts(now), k) for k in keys]
-        )
+        for key in keys:
+            row = conn.execute("SELECT sent_via FROM alerts WHERE key = ?", (key,)).fetchone()
+            via = set(_channels(row["sent_via"])) if row and row["sent_via"] is not None else set()
+            via.add(channel)
+            conn.execute(
+                "UPDATE alerts SET last_sent_ts = ?, sent_via = ? WHERE key = ?",
+                (to_db_ts(now), ",".join(sorted(via)), key),
+            )
 
 
 def end_silently(conn: sqlite3.Connection, keys: list[str], now: datetime, note: str) -> int:
@@ -535,31 +559,66 @@ def active_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+CHANNEL_LABELS = {"mail": "Mail", "teams": "Teams"}
+
+
+def _merge(parts: list[Notification]) -> Notification:
+    def uniq(items: list[Finding]) -> list[Finding]:
+        return list({f.key: f for f in items}.values())
+
+    return Notification(
+        new=uniq([f for p in parts for f in p.new]),
+        reminders=uniq([f for p in parts for f in p.reminders]),
+        resolved=uniq([f for p in parts for f in p.resolved]),
+    )
+
+
 def run_alerts(
     conn: sqlite3.Connection,
     cfg: Config,
     now: datetime,
     send: Callable[[str, str], None] | None,
+    teams: Callable[[str, str], None] | None = None,
 ) -> Notification:
-    """Regeln auswerten, Zustand fortschreiben, Mail senden (nur `mail_kinds`). send=None: nur protokollieren.
+    """Regeln auswerten, Zustand fortschreiben, melden: per Mail (`mail_kinds`) und Teams (`teams_kinds`).
 
-    Liefert, was gemeldet wurde bzw. gemeldet werden sollte.
+    send/teams=None: Kanal nicht eingerichtet; ist keiner eingerichtet, nur protokollieren.
+    Fällt ein Kanal aus, gilt der Alarm als gemeldet, wenn ihn ein anderer Kanal zugestellt hat (Fehler im
+    Protokoll); scheitern alle, wird beim nächsten Lauf erneut gesendet. Liefert, was zu melden war.
     """
     findings = evaluate(conn, cfg, now)
-    note = update_state(conn, findings, now, cfg.alerts.reminder_hours).only(cfg.alerts.mail_kinds)
-    if note.empty:
-        log.info("Alarme: %d aktiv, nichts per Mail zu melden", len(findings))
-        return note
-    if send is None:
-        log.warning(
-            "Mail nicht eingerichtet – Alarm nur im Protokoll:\n%s\n%s", note.subject(), note.body(cfg.tz)
+    note = update_state(conn, findings, now, cfg.alerts.reminder_hours)
+    channels = [
+        (name, kinds, fn)
+        for name, kinds, fn in (
+            ("mail", cfg.alerts.mail_kinds, send),
+            ("teams", cfg.alerts.teams_kinds, teams),
         )
-    else:
+        if fn is not None
+    ]
+    if not channels:
+        out = note.only(cfg.alerts.mail_kinds)
+        if out.empty:
+            log.info("Alarme: %d aktiv, nichts zu melden", len(findings))
+            return out
+        log.warning(
+            "Mail nicht eingerichtet – Alarm nur im Protokoll:\n%s\n%s", out.subject(), out.body(cfg.tz)
+        )
+        mark_sent(conn, out, now, "log")
+        return out
+    parts: list[Notification] = []
+    for name, kinds, fn in channels:
+        part = note.for_channel(name, kinds)
+        if part.empty:
+            continue
+        parts.append(part)
         try:
-            send(note.subject(), note.body(cfg.tz))
+            fn(part.subject(), part.body(cfg.tz))
         except Exception:
-            # last_sent_ts bleibt unverändert -> neue Alarme/Erinnerungen beim nächsten Lauf erneut senden
-            log.exception("Alarm-Mail konnte nicht gesendet werden; nächster Versuch beim nächsten Lauf")
-            return note
-    mark_sent(conn, note, now)
-    return note
+            # last_sent_ts bleibt -> kommt beim nächsten Lauf erneut, sofern kein anderer Kanal zugestellt hat
+            log.exception("%s-Meldung nicht gesendet: %s", CHANNEL_LABELS[name], part.subject())
+            continue
+        mark_sent(conn, part, now, name)
+    if not parts:
+        log.info("Alarme: %d aktiv, nichts zu melden", len(findings))
+    return _merge(parts)

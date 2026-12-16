@@ -230,5 +230,6 @@ def test_check_alerts_mails_dashboard_recipients(
         settings.set_value(conn, "mail.recipients", ["team@example.de"], T0)
     found[0] = alerts.Finding("collector:2", "collector", "Halt 2", "Timeout")
     scheduler.check_alerts(cfg, path, T0)
-    # der erste Alarm stand nur im Protokoll (gilt als gemeldet) -> jetzt auch „behoben“
-    assert sent == [(("team@example.de",), "[RMV-Monitor] ALARM: 1 neu, 1 behoben")]
+    # der erste Alarm stand nur im Protokoll (gilt als gemeldet) -> kein „behoben“ per Mail (OK nur dorthin,
+    # wohin der Alarm ging)
+    assert sent == [(("team@example.de",), "[RMV-Monitor] ALARM: Erfassung gestört – Halt 2")]

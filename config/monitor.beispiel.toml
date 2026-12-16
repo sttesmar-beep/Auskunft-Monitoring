@@ -55,6 +55,8 @@ reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
 off_kinds = []                   # abgeschaltete Alarmarten
 # nur diese per Mail, die übrigen nur im Dashboard
 mail_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle"]
+# nur diese nach Teams (wenn TEAMS_WEBHOOK_URL in monitor.env gesetzt ist)
+teams_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle"]
 # Alles unter [alerts] und [schedule] lässt sich auch im Dashboard ändern („Alarme & Benachrichtigung“);
 # dort gespeicherte Werte gehen dieser Datei vor.
 

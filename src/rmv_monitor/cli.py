@@ -211,13 +211,42 @@ def cmd_test_mail(_args: argparse.Namespace) -> int:
 
 def cmd_notify(args: argparse.Namespace) -> int:
     """Betriebsmeldung (z. B. fehlgeschlagene Sicherung) per Mail; ohne Mail-Einrichtung nur Protokoll."""
+    from rmv_monitor import teams
     from rmv_monitor.scheduler import mail_config_for
 
     m = mail_config_for(config.db_path())
-    if not m.configured:
+    url = config.teams_url()
+    subject = f"[RMV-Monitor] {args.subject}"
+    if not (m.configured or url):
         log.warning("Mail nicht eingerichtet – Meldung nur im Protokoll: %s\n%s", args.subject, args.body)
         return 0
-    send_mail(m, f"[RMV-Monitor] {args.subject}", args.body)
+    ok = False
+    for name, send in (
+        ("Mail", (lambda: send_mail(m, subject, args.body)) if m.configured else None),
+        ("Teams", (lambda: teams.send_teams(url, subject, args.body)) if url else None),
+    ):
+        if send is None:
+            continue
+        try:
+            send()
+            ok = True
+        except Exception:
+            log.exception("%s-Meldung nicht gesendet: %s", name, subject)
+    return 0 if ok else 1
+
+
+def cmd_test_teams(_args: argparse.Namespace) -> int:
+    from rmv_monitor import teams
+
+    url = config.teams_url()
+    if not url:
+        log.error("Teams nicht eingerichtet: TEAMS_WEBHOOK_URL in monitor.env eintragen")
+        return 1
+    teams.send_teams(
+        url,
+        "[RMV-Monitor] Testnachricht",
+        "Diese Testnachricht bestätigt, dass Meldungen des RMV-Monitors in diesem Kanal ankommen.",
+    )
     return 0
 
 
@@ -279,6 +308,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("check-config", help="Konfiguration prüfen").set_defaults(func=cmd_check_config)
     sub.add_parser("test-mail", help="Testmail senden").set_defaults(func=cmd_test_mail)
+    sub.add_parser("test-teams", help="Testnachricht an Teams senden").set_defaults(func=cmd_test_teams)
 
     r = sub.add_parser("lagebericht", help="Lagebericht der letzten 24 Stunden ausgeben (nur lesend)")
     r.add_argument("--json", action="store_true", help="als JSON (subject, body) für den Wächter")

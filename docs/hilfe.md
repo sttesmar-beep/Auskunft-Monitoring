@@ -41,6 +41,10 @@ Per Mail gehen standardmäßig nur „Keine Echtzeit an allen Haltestellen“, �
 Ist nur **eine** Haltestelle aktiv, zeigt das Dashboard einen Hinweis: der Sammelalarm „an allen Haltestellen“
 braucht mindestens zwei.
 
+Alarme können zusätzlich in einen **Teams-Kanal** gehen (Spalte „per Teams“ im Dashboard, Einrichtung in
+`docs/betrieb.md`). Die OK-Meldung kommt genau dort, wo auch der Alarm ankam; fällt Mail oder Teams aus, kommt
+der Alarm über den anderen Weg.
+
 Zusätzlich prüft der **Wächter** auf dem Server alle 15 min Container, Sicherung und Speicher, und jeden Morgen
 um 06:30 kommt ein **Lagebericht** per Mail (Messungen, Quote, Haltestellen, aktive Alarme, Sicherung,
 Speicher). Bleibt der Lagebericht aus, ist der Server oder der Mailversand gestört. Details: `docs/betrieb.md`.

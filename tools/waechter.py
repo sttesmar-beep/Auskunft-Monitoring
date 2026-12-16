@@ -170,6 +170,80 @@ def smtp_send(m: MailSettings, subject: str, body: str) -> None:
 
 
 Sender = Callable[[MailSettings, str, str], None]
+TeamsSender = Callable[[str, str, str], None]  # (Webhook-Adresse, Titel, Text)
+Pinger = Callable[[str, str], None]  # (Adresse, Text)
+
+
+def _secret_url(env: dict[str, str], name: str) -> str:
+    """Geheime Adresse aus monitor.env (nur https, nie protokollieren)."""
+    url = env.get(name, "").strip()
+    if url and not url.startswith("https://"):
+        log.warning("%s ignoriert: muss mit https:// beginnen", name)
+        return ""
+    return url
+
+
+def load_teams() -> TeamsSender:
+    """Teams-Versand aus dem Programm (rmv_monitor/teams.py, nur Standardbibliothek) – dieselbe Karte."""
+    src = str(paths_from_env().repo_dir / "src")
+    if src not in sys.path:
+        sys.path.append(src)
+    from rmv_monitor import teams
+
+    return teams.send_teams
+
+
+def http_ping(url: str, text: str) -> None:
+    """Lebenszeichen an healthchecks.io (bzw. /fail mit Kurztext)."""
+    import urllib.request
+
+    req = urllib.request.Request(url, data=text.encode("utf-8")[:10_000], method="POST")  # noqa: S310 - nur https
+    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - nur https (geprüft)
+        resp.read()
+
+
+@dataclass(frozen=True)
+class Outputs:
+    mail: Sender
+    teams: TeamsSender | None  # None = erst bei Bedarf laden
+    ping: Pinger
+
+
+def deliver(paths: Paths, out: Outputs, subject: str, body: str) -> bool | None:
+    """Per Mail und Teams senden. None = nichts eingerichtet, True = mindestens ein Kanal hat zugestellt."""
+    env = read_env(paths.env_file)
+    mail = mail_settings(paths)
+    url = _secret_url(env, "TEAMS_WEBHOOK_URL")
+    if not (mail.configured or url):
+        log.warning("Mail/Teams nicht eingerichtet – Meldung nur im Protokoll: %s\n%s", subject, body)
+        return None
+    ok = False
+    if mail.configured:
+        try:
+            out.mail(mail, subject, body)
+            ok = True
+        except Exception:
+            log.exception("Mail nicht gesendet: %s", subject)
+    if url:
+        try:
+            (out.teams or load_teams())(url, subject, body)
+            ok = True
+        except Exception as exc:  # ohne Traceback: könnte die geheime Adresse enthalten
+            log.error("Teams-Nachricht nicht gesendet: %s (%s)", subject, type(exc).__name__)
+    return ok
+
+
+def ping_healthcheck(paths: Paths, out: Outputs, problems: list[Problem]) -> None:
+    url = _secret_url(read_env(paths.env_file), "HEALTHCHECK_URL")
+    if not url:
+        return
+    text = "\n".join(f"{p.title}: {p.detail}" for p in problems) or "alles in Ordnung"
+    try:
+        out.ping(url + "/fail" if problems else url, text)
+    except Exception as exc:  # ohne Adresse im Protokoll
+        log.error("Lebenszeichen an healthchecks.io nicht gesendet (%s)", type(exc).__name__)
+
+
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
 
 
@@ -379,7 +453,7 @@ def build_message(
     return subject, "\n".join(lines)
 
 
-def cmd_check(paths: Paths, run: Runner, send: Sender, now: datetime, usage: DiskUsageFn) -> int:
+def cmd_check(paths: Paths, run: Runner, out: Outputs, now: datetime, usage: DiskUsageFn) -> int:
     problems, _notes = all_checks(paths, run, now, usage)
     state = load_state(paths.state_file)
     current = {p.key: p for p in problems}
@@ -404,22 +478,18 @@ def cmd_check(paths: Paths, run: Runner, send: Sender, now: datetime, usage: Dis
         log.warning("Problem: %s – %s", p.title, p.detail)
     if new or reminders or resolved:
         subject, body = build_message(new, reminders, resolved, socket.gethostname())
-        mail = mail_settings(paths)
-        if not mail.configured:
-            log.warning("Mail nicht eingerichtet – Meldung nur im Protokoll: %s\n%s", subject, body)
-        else:
-            try:
-                send(mail, subject, body)
-            except Exception:
-                log.exception("Mail nicht gesendet; nächster Versuch beim nächsten Lauf")
-                return 1  # Zustand bleibt, damit dieselbe Meldung beim nächsten Lauf erneut versucht wird
+        if deliver(paths, out, subject, body) is False:
+            log.error("Meldung über keinen Kanal zugestellt; nächster Versuch beim nächsten Lauf")
+            ping_healthcheck(paths, out, problems)
+            return 1  # Zustand bleibt, damit dieselbe Meldung beim nächsten Lauf erneut versucht wird
         for p in new + reminders:
             next_state[p.key]["sent"] = now.isoformat()
     save_state(paths.state_file, next_state)
+    ping_healthcheck(paths, out, problems)
     return 0
 
 
-def cmd_report(paths: Paths, run: Runner, send: Sender, now: datetime, usage: DiskUsageFn) -> int:
+def cmd_report(paths: Paths, run: Runner, out: Outputs, now: datetime, usage: DiskUsageFn) -> int:
     problems, notes = all_checks(paths, run, now, usage)
     args = ["run", "--rm", "--no-deps", "-T", "collector", "rmv-monitor", "--log-level", "WARNING"]
     args += ["lagebericht", "--json"]
@@ -448,29 +518,11 @@ def cmd_report(paths: Paths, run: Runner, send: Sender, now: datetime, usage: Di
                 *[f"  - {n}" for n in notes],
             ]
         )
-    mail = mail_settings(paths)
-    if not mail.configured:
-        log.warning("Mail nicht eingerichtet – Lagebericht nur im Protokoll: %s\n%s", subject, body)
-        return 0
-    try:
-        send(mail, subject, body)
-    except Exception:
-        log.exception("Lagebericht nicht gesendet")
-        return 1
-    return 0
+    return 1 if deliver(paths, out, subject, body) is False else 0
 
 
-def cmd_notify(paths: Paths, send: Sender, subject: str, body: str) -> int:
-    mail = mail_settings(paths)
-    if not mail.configured:
-        log.warning("Mail nicht eingerichtet – Meldung nur im Protokoll: %s\n%s", subject, body)
-        return 0
-    try:
-        send(mail, f"{PREFIX} {subject}", body)
-    except Exception:
-        log.exception("Meldung nicht gesendet: %s", subject)
-        return 1
-    return 0
+def cmd_notify(paths: Paths, out: Outputs, subject: str, body: str) -> int:
+    return 1 if deliver(paths, out, f"{PREFIX} {subject}", body) is False else 0
 
 
 def main(
@@ -479,12 +531,14 @@ def main(
     send: Sender = smtp_send,
     now: datetime | None = None,
     disk_usage: DiskUsageFn = _disk_usage,
+    teams: TeamsSender | None = None,
+    ping: Pinger = http_ping,
 ) -> int:
     p = argparse.ArgumentParser(prog="waechter.py", description="Wächter des RMV-Monitors")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("pruefen", help="Container, Sicherung, Speicher prüfen und Änderungen melden")
     sub.add_parser("lagebericht", help="täglichen Lagebericht senden")
-    m = sub.add_parser("melden", help="Betriebsmeldung direkt per Mail senden")
+    m = sub.add_parser("melden", help="Betriebsmeldung direkt per Mail und Teams senden")
     m.add_argument("betreff")
     m.add_argument("text")
     args = p.parse_args(argv)
@@ -492,11 +546,12 @@ def main(
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     paths = paths_from_env()
     at = now or datetime.now(UTC)
+    out = Outputs(mail=send, teams=teams, ping=ping)
     if args.cmd == "pruefen":
-        return cmd_check(paths, run, send, at, disk_usage)
+        return cmd_check(paths, run, out, at, disk_usage)
     if args.cmd == "lagebericht":
-        return cmd_report(paths, run, send, at, disk_usage)
-    return cmd_notify(paths, send, args.betreff, args.text)
+        return cmd_report(paths, run, out, at, disk_usage)
+    return cmd_notify(paths, out, args.betreff, args.text)
 
 
 if __name__ == "__main__":

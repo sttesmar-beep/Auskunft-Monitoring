@@ -9,7 +9,7 @@ Alle Befehle als root bzw. mit `sudo`, im Programmordner `/opt/rmv-monitor`.
 | Dienste | Docker Compose, Projekt `rmv-monitor`: `collector`, `dashboard`; Container laufen als `pwuser` (uid 1001), Neustart automatisch |
 | Dashboard | `http://127.0.0.1:8502` – von außen nur über den Reverse-Proxy (HTTPS) |
 | Konfiguration | `/etc/rmv-monitor/monitor.toml` (Takt, Schwellen, Haltestellen zur Übernahme; wirkt ab nächstem Takt) |
-| Geheimnisse | `/etc/rmv-monitor/monitor.env` (chmod 600, SMTP) |
+| Geheimnisse | `/etc/rmv-monitor/monitor.env` (chmod 600: SMTP, `TEAMS_WEBHOOK_URL`, `HEALTHCHECK_URL`) |
 | Daten | `/var/lib/rmv-monitor/daten/monitor.sqlite` (gehört uid 1001) |
 | Sicherungen | lokal: `/var/lib/rmv-monitor/sicherungen/` · zweiter Ort: `ZWEITER_ORT` in `/etc/rmv-monitor/sicherung.conf` |
 | Protokolle | Update: `/var/log/rmv-monitor/update.log` · Sicherung: `/var/log/rmv-monitor/sicherung.log` · Dienste: `docker compose logs` |
@@ -123,7 +123,7 @@ Beispiel: Seit dem Löschen von Haltestellen hat die Datenbank Schema 4. Springt
 Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 4, Programm kennt nur 3“.
 
 ## Wächter und Lagebericht
-Der Wächter läuft alle 15 min auf dem Server selbst (nicht in Docker) und mailt direkt per SMTP
+Der Wächter läuft alle 15 min auf dem Server selbst (nicht in Docker) und meldet direkt per SMTP und Teams
 (Zugang aus `monitor.env`, Empfänger aus dem Dashboard bzw. `MAIL_TO`). Er meldet einmal, erinnert nach 24 h
 und schickt „OK“, wenn behoben:
 - Container `collector`/`dashboard` fehlt, läuft nicht oder ist „unhealthy“ (beim Collector heißt das meist:
@@ -153,6 +153,52 @@ Gemeldete Server-Probleme vergessen (z. B. nach einer Wartung; nächster Lauf me
 ```bash
 sudo rm /var/lib/rmv-monitor/waechter.json
 ```
+
+## Teams einrichten
+Alarme, Server-Meldungen und Lagebericht gehen zusätzlich in einen Teams-Kanal (Mail bleibt). Welche
+Alarmarten nach Teams gehen, steht im Dashboard unter „Alarme & Benachrichtigung“ (Spalte „per Teams“).
+Die OK-Meldung kommt immer genau dort, wo auch der Alarm ankam.
+
+1. In Teams im gewünschten Kanal: „…“ (Weitere Optionen) → **Workflows** → Vorlage
+   **„Post to a channel when a webhook request is received“** (deutsch: „Im Kanal posten, wenn eine
+   Webhookanforderung empfangen wird“) → Team und Kanal wählen → **Workflow hinzufügen**.
+2. Die angezeigte Adresse kopieren (beginnt mit `https://`). **Sie ist ein Geheimnis** – wer sie kennt, kann
+   in den Kanal schreiben. Nicht in Chat, Ticket oder Dashboard einfügen.
+3. Auf dem Server eintragen (Zeile `TEAMS_WEBHOOK_URL=…`):
+```bash
+sudo nano /etc/rmv-monitor/monitor.env
+```
+4. Container neu starten, damit sie die Adresse lesen, und Testnachricht senden:
+```bash
+cd /opt/rmv-monitor && sudo docker compose up -d --force-recreate
+```
+```bash
+cd /opt/rmv-monitor && sudo docker compose exec -T collector rmv-monitor test-teams
+```
+Alternativ im Dashboard: „Testnachricht an Teams“ bzw. „Probealarm senden“ (geht an Mail und Teams).
+
+Fällt ein Kanal aus, kommt die Meldung über den anderen; der Fehler steht im Protokoll
+(`docker compose logs collector`). Eine neue Adresse (Workflow neu angelegt) einfach in `monitor.env` ersetzen
+und Schritt 4 wiederholen.
+
+## Überwachung von außen (healthchecks.io)
+Fällt der ganze Server aus (Strom, Netz, Festplatte), kann er selbst nichts mehr melden. Dafür meldet sich der
+Wächter alle 15 min bei healthchecks.io; bleibt das Lebenszeichen aus oder meldet der Wächter ein Problem,
+benachrichtigt healthchecks.io selbst (Mail, Teams, App).
+
+1. Konto anlegen auf https://healthchecks.io (kostenlos bis 20 Prüfungen).
+2. **Add Check** → Name „RMV-Monitor Server“ → Schedule: **Period 15 minutes, Grace 30 minutes**.
+3. Unter **Integrations** Mail (und optional Teams) einrichten.
+4. Die Ping-Adresse des Checks kopieren (`https://hc-ping.com/…`, ein Geheimnis) und auf dem Server als
+   `HEALTHCHECK_URL=…` eintragen:
+```bash
+sudo nano /etc/rmv-monitor/monitor.env
+```
+5. Wächter einmal starten; bei healthchecks.io muss der Check auf „up“ (grün) springen:
+```bash
+sudo systemctl start rmv-monitor-waechter.service && journalctl -u rmv-monitor-waechter -n 20 --no-pager
+```
+Ohne Problem sendet der Wächter ein normales Lebenszeichen, mit Problem `…/fail` mit der Problemliste.
 
 ## Sicherung
 Sofort sichern:

@@ -34,7 +34,7 @@ def test_only_https_urls() -> None:
 
 def test_env_example_has_no_values_for_secrets() -> None:
     for line in (ROOT / ".env.beispiel").read_text("utf-8").splitlines():
-        if line.startswith(("SMTP_PASSWORD", "SMTP_USER", "MAIL_")):
+        if line.startswith(("SMTP_PASSWORD", "SMTP_USER", "MAIL_", "TEAMS_", "HEALTHCHECK_")):
             assert line.endswith("="), line
 
 

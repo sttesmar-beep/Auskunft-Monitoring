@@ -92,4 +92,7 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
     DOM-Fallback (`dom.py`) ist noch **nicht mit echten Daten verifiziert**.
   - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).
   - Wächter `tools/waechter.py` läuft auf dem Server ohne Docker (nur Standardbibliothek, systemd-Timer aus
-    `einrichten.sh`), mailt selbst; Lagebericht-Text kommt aus `report.py` (`rmv-monitor lagebericht --json`).
+    `einrichten.sh`), meldet selbst (Mail + Teams, nutzt `rmv_monitor/teams.py`), pingt healthchecks.io;
+    Lagebericht-Text kommt aus `report.py` (`rmv-monitor lagebericht --json`).
+  - Meldewege: Mail und Teams (`TEAMS_WEBHOOK_URL` in `monitor.env`, Geheimnis – nie protokollieren);
+    je Alarm gespeichert, wohin er ging (`alerts.sent_via`), OK-Meldung nur dorthin.

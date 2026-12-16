@@ -13,7 +13,7 @@ from typing import Any
 import altair as alt
 import streamlit as st
 
-from rmv_monitor import alerts, config, db, mailer, metrics, report, settings, stops
+from rmv_monitor import alerts, config, db, mailer, metrics, report, settings, stops, teams
 
 
 def _pct(q: float | None) -> str:
@@ -162,7 +162,7 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
 
 
 SETTINGS_MSG = "settings_msg"
-_WIDGET_PREFIXES = ("set_", "on_", "mail_")
+_WIDGET_PREFIXES = ("set_", "on_", "mail_", "teams_")
 
 
 def _settings_flash(kind: str, text: str) -> None:
@@ -194,6 +194,11 @@ def _number(spec: settings.Setting, current: Any) -> Any:
     )
 
 
+def _safe(exc: Exception, secret: str) -> str:
+    """Fehlertext ohne die geheime Webhook-Adresse."""
+    return f"{type(exc).__name__}: {exc}".replace(secret, "(Webhook-Adresse)")
+
+
 def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datetime) -> None:
     """Alarme, Mail-Empfänger, Takt und Betriebszeit einstellen; Testmail; Änderungsprotokoll."""
     msg = st.session_state.pop(SETTINGS_MSG, None)
@@ -211,15 +216,24 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
             st.warning("Keine Mail-Empfänger eingetragen – unten eintragen.")
         else:
             st.info(f"Mailversand über {mail.host}:{mail.port} an {len(mail.recipients)} Empfänger.")
+        teams_url = config.teams_url()
+        if teams_url:
+            st.info("Teams ist eingerichtet (Kanal-Webhook aus monitor.env).")
+        else:
+            st.info(
+                "Teams nicht eingerichtet: TEAMS_WEBHOOK_URL in /etc/rmv-monitor/monitor.env eintragen "
+                "(siehe docs/betrieb.md)."
+            )
 
         current = settings.current_values(eff, mail)
         with st.form("alarm_settings"):
             st.markdown("**Alarmarten**")
             for kind in config.ALERT_KINDS:
-                c1, c2, c3 = st.columns([3, 1, 1])
+                c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
                 c1.write(alerts.KIND_LABELS[kind])
                 c2.checkbox("aktiv", value=kind not in eff.alerts.off_kinds, key=f"on_{kind}")
                 c3.checkbox("per Mail", value=kind in eff.alerts.mail_kinds, key=f"mail_{kind}")
+                c4.checkbox("per Teams", value=kind in eff.alerts.teams_kinds, key=f"teams_{kind}")
             st.markdown("**Schwellen**")
             numeric = [
                 s for s in settings.SETTINGS if s.key.startswith("alerts.") and s.kind in ("int", "pct")
@@ -262,6 +276,9 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
                     k for k in config.ALERT_KINDS if not st.session_state[f"on_{k}"]
                 ]
                 values["alerts.mail_kinds"] = [k for k in config.ALERT_KINDS if st.session_state[f"mail_{k}"]]
+                values["alerts.teams_kinds"] = [
+                    k for k in config.ALERT_KINDS if st.session_state[f"teams_{k}"]
+                ]
                 try:
                     changed = settings.save_form(conn, file_cfg, values, now, file_mail=config.mail_config())
                 except settings.SettingError as exc:
@@ -277,29 +294,55 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
                     _forget_form_values()
                 st.rerun()
 
-        c1, c2, c3 = st.columns(3)
+        c1, c2, c3, c4 = st.columns(4)
         if c3.button(
             "Probealarm senden",
             key="probe_alarm",
-            help="Schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Mail dazu, als PROBE markiert.",
+            help="Schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Meldung dazu, als PROBE markiert "
+            "(per Mail und Teams, soweit eingerichtet).",
         ):
-            if not mail.configured:
-                _settings_flash(
-                    "error", "Mailversand nicht eingerichtet (SMTP-Zugang oder Empfänger fehlen)."
-                )
+            if not (mail.configured or teams_url):
+                _settings_flash("error", "Weder Mail (SMTP-Zugang/Empfänger) noch Teams eingerichtet.")
             else:
                 n_stops = len(stops.effective(conn, eff, sync=False)[0].stops)
-                try:
-                    for subject, body in alerts.probe_mails(
-                        n_stops, eff.alerts.no_rt_all_minutes, now, eff.tz
-                    ):
-                        mailer.send_mail(mail, subject, body)
-                except Exception as exc:  # Meldung des Mailservers anzeigen (enthält kein Passwort)
-                    _settings_flash("error", f"Probealarm fehlgeschlagen: {type(exc).__name__}: {exc}")
+                probe = alerts.probe_mails(n_stops, eff.alerts.no_rt_all_minutes, now, eff.tz)
+                done: list[str] = []
+                errors: list[str] = []
+                if mail.configured:
+                    try:
+                        for subject, body in probe:
+                            mailer.send_mail(mail, subject, body)
+                        done.append(f"2 Mails an {len(mail.recipients)} Empfänger")
+                    except Exception as exc:  # Meldung des Mailservers anzeigen (enthält kein Passwort)
+                        errors.append(f"Mail: {type(exc).__name__}: {exc}")
+                if teams_url:
+                    try:
+                        for subject, body in probe:
+                            teams.send_teams(teams_url, subject, body)
+                        done.append("2 Teams-Nachrichten")
+                    except Exception as exc:
+                        errors.append(f"Teams: {_safe(exc, teams_url)}")
+                if errors:
+                    _settings_flash("error", "Probealarm fehlgeschlagen – " + "; ".join(errors))
                 else:
-                    _settings_flash(
-                        "success", f"Probealarm gesendet (2 Mails) an {len(mail.recipients)} Empfänger."
+                    _settings_flash("success", "Probealarm gesendet (" + ", ".join(done) + ").")
+            st.rerun()
+        if c2.button("Testnachricht an Teams", key="test_teams"):
+            if not teams_url:
+                _settings_flash(
+                    "error", "Teams nicht eingerichtet: TEAMS_WEBHOOK_URL in monitor.env eintragen."
+                )
+            else:
+                try:
+                    teams.send_teams(
+                        teams_url,
+                        "[RMV-Monitor] Testnachricht",
+                        "Testnachricht aus dem Dashboard: Meldungen kommen in diesem Kanal an.",
                     )
+                except Exception as exc:
+                    _settings_flash("error", f"Teams-Nachricht fehlgeschlagen: {_safe(exc, teams_url)}")
+                else:
+                    _settings_flash("success", "Testnachricht an Teams gesendet.")
             st.rerun()
         if c1.button("Testmail senden", key="test_mail"):
             if not mail.configured:
@@ -318,7 +361,7 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
                 else:
                     _settings_flash("success", f"Testmail gesendet an {len(mail.recipients)} Empfänger.")
             st.rerun()
-        if c2.button("Alle Einstellungen auf Standard (monitor.toml)", key="reset_settings"):
+        if c4.button("Alle Einstellungen auf Standard (monitor.toml)", key="reset_settings"):
             n = settings.reset_all(conn, now)
             _forget_form_values()
             _settings_flash("success", f"{n} Einstellungen zurückgesetzt – es gilt monitor.toml.")

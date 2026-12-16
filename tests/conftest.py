@@ -21,7 +21,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RMV_MONITOR_CONFIG", str(cfg))
     monkeypatch.setenv("RMV_MONITOR_DB", str(tmp_path / "monitor.sqlite"))
     monkeypatch.setenv("RMV_MONITOR_DEBUG_DIR", str(tmp_path / "debug"))
-    for var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM", "MAIL_TO"):
+    for var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM", "MAIL_TO", "TEAMS_WEBHOOK_URL"):
         monkeypatch.delenv(var, raising=False)
 
 

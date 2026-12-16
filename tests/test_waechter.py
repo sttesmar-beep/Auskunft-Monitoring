@@ -303,3 +303,118 @@ def test_compose_goes_through_gemeinsam_sh(paths: Any) -> None:
     check(paths, docker, Outbox())
     assert docker.calls[0][:3] == ["bash", "-c", 'source "$0"; compose "$@"']
     assert docker.calls[0][3] == str(ROOT / "tools" / "gemeinsam.sh")
+
+
+TEAMS_URL = "https://example.webhook.office.com/workflows/abc?sig=geheim"
+HC_URL = "https://hc-ping.com/0000-aaaa"
+
+
+class Calls:
+    def __init__(self) -> None:
+        self.items: list[tuple[str, ...]] = []
+        self.fail = False
+
+    def __call__(self, *args: str) -> None:
+        if self.fail:
+            raise OSError("nicht erreichbar")
+        self.items.append(args)
+
+
+def add_env(p: Any, text: str) -> None:
+    with (p.etc_dir / "monitor.env").open("a", encoding="utf-8") as f:
+        f.write(text)
+
+
+def run_check(p: Any, docker: Docker, outbox: Outbox, team: Calls, ping: Calls, now: datetime = NOW) -> int:
+    return int(w.main(["pruefen"], run=docker, send=outbox, now=now, disk_usage=roomy, teams=team, ping=ping))
+
+
+def test_server_alarm_also_to_teams(paths: Any) -> None:
+    add_env(paths, f"TEAMS_WEBHOOK_URL={TEAMS_URL}\n")
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    docker.containers[0]["Health"] = "unhealthy"
+    run_check(paths, docker, outbox, team, ping)
+    assert len(outbox.mails) == 1
+    assert team.items[0][:2] == (TEAMS_URL, "[RMV-Monitor] ALARM: Server – Container collector nicht gesund")
+
+
+def test_mail_down_teams_up_counts_as_sent(paths: Any, caplog: pytest.LogCaptureFixture) -> None:
+    add_env(paths, f"TEAMS_WEBHOOK_URL={TEAMS_URL}\n")
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    docker.containers[0]["Health"] = "unhealthy"
+    outbox.fail = True
+    assert run_check(paths, docker, outbox, team, ping) == 0
+    assert len(team.items) == 1
+    outbox.fail = False
+    run_check(paths, docker, outbox, team, ping, NOW + timedelta(minutes=15))
+    assert outbox.mails == [] and len(team.items) == 1  # keine Wiederholung
+    assert "sig=geheim" not in caplog.text
+
+
+def test_teams_only(paths: Any) -> None:
+    (paths.etc_dir / "monitor.env").write_text(f"TEAMS_WEBHOOK_URL={TEAMS_URL}\n", "utf-8")
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    docker.containers[0]["Health"] = "unhealthy"
+    run_check(paths, docker, outbox, team, ping)
+    assert outbox.mails == [] and len(team.items) == 1
+
+
+def test_teams_http_url_ignored(paths: Any) -> None:
+    add_env(paths, "TEAMS_WEBHOOK_URL=http://unsicher.example/x\n")
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    docker.containers[0]["Health"] = "unhealthy"
+    run_check(paths, docker, outbox, team, ping)
+    assert team.items == [] and len(outbox.mails) == 1
+
+
+def test_melden_and_lagebericht_to_teams(paths: Any) -> None:
+    add_env(paths, f"TEAMS_WEBHOOK_URL={TEAMS_URL}\n")
+    outbox, team = Outbox(), Calls()
+    assert (
+        w.main(["melden", "Update fehlgeschlagen", "Text"], run=Docker(), send=outbox, now=NOW, teams=team)
+        == 0
+    )
+    assert team.items[-1] == (TEAMS_URL, "[RMV-Monitor] Update fehlgeschlagen", "Text")
+    outbox.fail = True  # Mail gestört, Teams geht: Meldung ist angekommen
+    assert w.main(["lagebericht"], run=Docker(), send=outbox, now=NOW, disk_usage=roomy, teams=team) == 0
+    assert [t[1] for t in team.items] == [
+        "[RMV-Monitor] Update fehlgeschlagen",
+        "[RMV-Monitor] Lagebericht 16.12.: alles in Ordnung",
+    ]
+    team.fail = True
+    assert w.main(["melden", "x", "y"], run=Docker(), send=outbox, now=NOW, teams=team) == 1
+
+
+def test_healthcheck_ping(paths: Any) -> None:
+    add_env(paths, f"HEALTHCHECK_URL={HC_URL}\n")
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    run_check(paths, docker, outbox, team, ping)
+    assert ping.items[-1][0] == HC_URL
+    docker.containers[0]["Health"] = "unhealthy"
+    run_check(paths, docker, outbox, team, ping, NOW + timedelta(minutes=15))
+    assert ping.items[-1][0] == HC_URL + "/fail"
+    assert "Container collector nicht gesund" in ping.items[-1][1]
+
+
+def test_healthcheck_ping_errors_do_not_break(paths: Any, caplog: pytest.LogCaptureFixture) -> None:
+    add_env(paths, f"HEALTHCHECK_URL={HC_URL}\n")
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    ping.fail = True
+    assert run_check(paths, docker, outbox, team, ping) == 0
+    assert "healthchecks" in caplog.text.lower()
+    assert "0000-aaaa" not in caplog.text  # Adresse ist ein Geheimnis
+
+
+def test_healthcheck_only_https_and_optional(paths: Any) -> None:
+    docker, outbox, team, ping = Docker(), Outbox(), Calls(), Calls()
+    run_check(paths, docker, outbox, team, ping)
+    assert ping.items == []
+    add_env(paths, "HEALTHCHECK_URL=http://hc-ping.com/x\n")
+    run_check(paths, docker, outbox, team, ping)
+    assert ping.items == []
+
+
+def test_teams_card_from_package(paths: Any) -> None:
+    """Der Wächter nutzt dieselbe Teams-Karte wie das Programm (rmv_monitor/teams.py, Standardbibliothek)."""
+    sent = w.load_teams()
+    assert sent.__module__ == "rmv_monitor.teams"

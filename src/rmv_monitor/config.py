@@ -8,6 +8,7 @@ Alle Pfade sind per Umgebungsvariable umlenkbar (für Tests und den Container):
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import tomllib
@@ -16,6 +17,8 @@ from datetime import time
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+log = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = "/config/monitor.toml"
 DEFAULT_DB_PATH = "/data/monitor.sqlite"
@@ -86,6 +89,7 @@ class AlertConfig:
     reminder_hours: int = 24
     off_kinds: tuple[str, ...] = ()  # abgeschaltete Alarmarten
     mail_kinds: tuple[str, ...] = DEFAULT_MAIL_KINDS  # nur diese per Mail, alle anderen nur im Dashboard
+    teams_kinds: tuple[str, ...] = DEFAULT_MAIL_KINDS  # nur diese nach Teams (TEAMS_WEBHOOK_URL)
 
 
 @dataclass(frozen=True)
@@ -158,6 +162,16 @@ def mail_config(env: dict[str, str] | None = None) -> MailConfig:
     )
 
 
+def teams_url(env: dict[str, str] | None = None) -> str:
+    """Teams-Webhook aus monitor.env (Geheimnis: nie protokollieren); leer = Teams nicht eingerichtet."""
+    e = os.environ if env is None else env
+    url = e.get("TEAMS_WEBHOOK_URL", "").strip()
+    if url and not url.startswith("https://"):
+        log.warning("TEAMS_WEBHOOK_URL ignoriert: muss mit https:// beginnen")
+        return ""
+    return url
+
+
 def validate_schedule(schedule: Schedule) -> Schedule:
     """Prüfen und vereinheitlichen (gilt für Datei und Dashboard)."""
     wd = schedule.weekdays
@@ -192,6 +206,7 @@ def validate_alerts(alerts: AlertConfig) -> AlertConfig:
         alerts,
         off_kinds=_kinds(alerts.off_kinds, "off_kinds"),
         mail_kinds=_kinds(alerts.mail_kinds, "mail_kinds"),
+        teams_kinds=_kinds(alerts.teams_kinds, "teams_kinds"),
     )
 
 
