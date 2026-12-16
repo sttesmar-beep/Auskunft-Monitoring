@@ -1,0 +1,12 @@
+# Automatische Hinweise auf neue und unsichere Versionen.
+# Beim Projektstart die Paketverwaltung der gewählten Technik ergänzen (pip, npm, maven, docker, …).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  # - package-ecosystem: pip   # oder npm, maven, gradle, docker, …
+  #   directory: /
+  #   schedule:
+  #     interval: weekly

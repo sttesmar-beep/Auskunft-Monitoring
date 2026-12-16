@@ -1,0 +1,23 @@
+# Automatische Prüfung bei jedem Push und Pull Request.
+# PLATZHALTER: Beim Projektstart (PROJEKTSTART.md, Schritt 2) durch die echten Schritte der gewählten Technik ersetzen:
+# Format, Linter, Typprüfung, Tests, Start-/Seitenprüfung.
+name: Prüfung
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruefung:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Noch nicht eingerichtet
+        run: echo "::warning::Prüfung noch nicht eingerichtet – siehe PROJEKTSTART.md, Schritt 2."
