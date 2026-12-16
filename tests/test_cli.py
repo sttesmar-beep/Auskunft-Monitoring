@@ -136,3 +136,13 @@ def test_cycle_with_stops_from_dashboard(cfg: Config) -> None:
 def test_cycle_without_any_stop(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     path = Path(os.environ["RMV_MONITOR_DB"])
     assert scheduler.measure(replace(cfg, stops=()), path, collector_factory=FakeCollector) == []
+
+
+def test_run_cycle_warns_when_too_slow(cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    path = Path(os.environ["RMV_MONITOR_DB"])
+    fast = replace(cfg, alerts=replace(cfg.alerts, slow_cycle_share=0.000001))
+    scheduler.run_cycle(fast, path, stops=(Stop("1000", "A"),), collector_factory=FakeCollector)
+    assert "Messrunde dauerte" in caplog.text
+    caplog.clear()
+    scheduler.run_cycle(cfg, path, stops=(Stop("1000", "A"),), collector_factory=FakeCollector)
+    assert "Messrunde dauerte" not in caplog.text

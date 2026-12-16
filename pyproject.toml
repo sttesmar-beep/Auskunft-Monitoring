@@ -43,11 +43,12 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "DTZ"]
+"tools/waechter.py" = ["S603", "S607"]  # ruft docker/bash mit festen Argumenten auf (Liste, keine Shell)
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "tools/waechter.py"]
 
 [[tool.mypy.overrides]]
 module = ["streamlit.*", "altair.*"]

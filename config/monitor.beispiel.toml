@@ -46,10 +46,15 @@ collector_failed_runs = 3        # „Erfassung gestört“: N Messungen einer H
 no_rt_stop_minutes = 15          # „Keine Echtzeit an Haltestelle“: seit N min Abfahrten, aber keine einzige
                                  # Prognose (0 = aus). Bei 10-min-Takt meldet sich der Alarm nach 20 min.
 no_rt_all_minutes = 15           # „Keine Echtzeit an allen Haltestellen“ (mind. 2): seit N min nirgends (0 = aus)
+implausible_runs = 3             # „Erfassung unplausibel“: N Messungen in Folge nur über den Ersatzweg oder …
+implausible_min_share = 0.3      # … mit weniger als diesem Anteil der üblichen Abfahrten (0 Messungen = aus)
+slow_cycle_share = 0.8           # „Messrunde zu lang“: Runde dauert mehr als diesen Anteil des Takts (0 = aus)
 reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
-# Alarmarten: collector, no_rt_stop, no_rt_all, outage, low_quote, never_rt, always_on_time
+# Alarmarten: collector, no_rt_stop, no_rt_all, outage, low_quote, never_rt, always_on_time,
+#             implausible, slow_cycle
 off_kinds = []                   # abgeschaltete Alarmarten
-mail_kinds = ["collector", "no_rt_stop", "no_rt_all"]  # nur diese per Mail, die übrigen nur im Dashboard
+# nur diese per Mail, die übrigen nur im Dashboard
+mail_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle"]
 # Alles unter [alerts] und [schedule] lässt sich auch im Dashboard ändern („Alarme & Benachrichtigung“);
 # dort gespeicherte Werte gehen dieser Datei vor.
 

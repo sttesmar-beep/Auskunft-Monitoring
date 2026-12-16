@@ -72,6 +72,13 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("alerts.never_rt_min_trips", "Nie Echtzeit: mindestens Fahrten", "int", 1, 100_000),
     Setting("alerts.always_on_time_days", "Prognose = Soll: Zeitraum in Tagen (0 = aus)", "int", 0, 60),
     Setting("alerts.always_on_time_min_trips", "Prognose = Soll: mindestens Fahrten", "int", 1, 100_000),
+    Setting(
+        "alerts.implausible_runs", "Erfassung unplausibel: nach Messungen in Folge (0 = aus)", "int", 0, 100
+    ),
+    Setting(
+        "alerts.implausible_min_share", "Erfassung unplausibel: weniger Abfahrten als üblich, Anteil", "pct"
+    ),
+    Setting("alerts.slow_cycle_share", "Messrunde zu lang: Anteil des Messtakts (0 = aus)", "pct"),
     Setting("alerts.reminder_hours", "Erinnerung an aktive Alarme nach Stunden", "int", 1, 168),
     Setting("alerts.off_kinds", "Abgeschaltete Alarmarten", "kinds"),
     Setting("alerts.mail_kinds", "Alarmarten per Mail", "kinds"),

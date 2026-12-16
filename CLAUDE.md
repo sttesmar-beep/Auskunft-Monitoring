@@ -91,3 +91,5 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
   - HAFAS-Feldzuordnung (`hafas.py`) am 16.12.2026 mit echten Daten geprüft (`tests/daten/stationboard_echt.json`).
     DOM-Fallback (`dom.py`) ist noch **nicht mit echten Daten verifiziert**.
   - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).
+  - Wächter `tools/waechter.py` läuft auf dem Server ohne Docker (nur Standardbibliothek, systemd-Timer aus
+    `einrichten.sh`), mailt selbst; Lagebericht-Text kommt aus `report.py` (`rmv-monitor lagebericht --json`).

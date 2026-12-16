@@ -75,10 +75,47 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+log "Zeitpläne (systemd): Wächter alle 15 min, Lagebericht täglich 06:30"
+waechter_env="Environment=RMV_MONITOR_ETC_DIR=$ETC_DIR RMV_MONITOR_VAR_DIR=$VAR_DIR RMV_MONITOR_REPO_DIR=$REPO_DIR"
+cat > /etc/systemd/system/rmv-monitor-waechter.service <<UNIT
+[Unit]
+Description=RMV-Monitor Wächter (Container, Sicherung, Speicher)
+[Service]
+Type=oneshot
+$waechter_env
+ExecStart=/usr/bin/python3 $REPO_DIR/tools/waechter.py pruefen
+UNIT
+cat > /etc/systemd/system/rmv-monitor-waechter.timer <<'UNIT'
+[Unit]
+Description=RMV-Monitor Wächter alle 15 Minuten
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+cat > /etc/systemd/system/rmv-monitor-lagebericht.service <<UNIT
+[Unit]
+Description=RMV-Monitor Lagebericht
+[Service]
+Type=oneshot
+$waechter_env
+ExecStart=/usr/bin/python3 $REPO_DIR/tools/waechter.py lagebericht
+UNIT
+cat > /etc/systemd/system/rmv-monitor-lagebericht.timer <<'UNIT'
+[Unit]
+Description=RMV-Monitor Lagebericht täglich
+[Timer]
+OnCalendar=*-*-* 06:30 Europe/Berlin
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
-systemctl enable --now rmv-monitor-sicherung.timer rmv-monitor-probe.timer
+systemctl enable --now rmv-monitor-sicherung.timer rmv-monitor-probe.timer \
+  rmv-monitor-waechter.timer rmv-monitor-lagebericht.timer
 else
-  log "WARNUNG: kein systemd – Zeitpläne für Sicherung/Probe nicht eingerichtet"
+  log "WARNUNG: kein systemd – Zeitpläne für Sicherung/Probe/Wächter/Lagebericht nicht eingerichtet"
 fi
 
 log "Dienste starten"

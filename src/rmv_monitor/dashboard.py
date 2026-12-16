@@ -13,7 +13,7 @@ from typing import Any
 import altair as alt
 import streamlit as st
 
-from rmv_monitor import alerts, config, db, mailer, metrics, settings, stops
+from rmv_monitor import alerts, config, db, mailer, metrics, report, settings, stops
 
 
 def _pct(q: float | None) -> str:
@@ -34,16 +34,6 @@ def _rows(rows: list[metrics.QuoteRow], key_title: str) -> list[dict[str, Any]]:
     ]
 
 
-STATUS_LABELS = {
-    "ok": "🟢 Echtzeit",
-    "no_rt": "🔴 keine Echtzeit",
-    "no_departures": "⚪ keine Abfahrten",
-    "failed": "⚪ Messung gestört",
-    "no_data": "⚪ noch keine Messung",
-}
-PENDING_LABEL = "⏳ wird eingerichtet"
-
-
 def stop_lights(
     conn: sqlite3.Connection, entries: list[stops.StopEntry], tz: tzinfo, now: datetime
 ) -> list[dict[str, Any]]:
@@ -56,7 +46,7 @@ def stop_lights(
         if e.hafas_id is None:
             rows.append(
                 {
-                    "Status": PENDING_LABEL,
+                    "Status": metrics.PENDING_LABEL,
                     "Haltestelle": e.name,
                     "Letzte Messung": "",
                     "Abfahrten": None,
@@ -69,7 +59,7 @@ def stop_lights(
         last = stop_runs[-1] if stop_runs else None
         rows.append(
             {
-                "Status": STATUS_LABELS[metrics.stop_status(last)],
+                "Status": metrics.STATUS_LABELS[metrics.stop_status(last)],
                 "Haltestelle": e.name,
                 "Letzte Messung": last.run_ts.astimezone(tz).strftime("%d.%m. %H:%M") if last else "",
                 "Abfahrten": last.departures if last else None,
@@ -428,6 +418,8 @@ def main() -> None:
         st.dataframe(lights, hide_index=True, use_container_width=True)
     else:
         st.info("Keine aktive Haltestelle – unter „Haltestellen verwalten“ eine hinzufügen.")
+    if len(lights) == 1:
+        st.warning(report.coverage_warning(1))
     st.caption(
         "🟢 mindestens eine Abfahrt mit Prognose · 🔴 Abfahrten, aber keine einzige Prognose · "
         "⚪ keine Aussage möglich. Gezählt wird die ganze Tafel."

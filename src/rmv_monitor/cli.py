@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -220,6 +221,27 @@ def cmd_notify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """Lagebericht erzeugen (nur lesend). --json für den Wächter, der ihn versendet."""
+    from rmv_monitor import report
+    from rmv_monitor.scheduler import effective_config
+
+    path = config.db_path()
+    cfg, todo = effective_config(config.load_config(), path, sync=False)
+    now = datetime.now(cfg.tz)
+    problems, notes = list(args.problem or []), list(args.hinweis or [])
+    if path.exists():
+        with db.opened(path, readonly=True) as conn:
+            subject, body = report.build_report(conn, cfg, len(todo), now, problems, notes)
+    else:
+        subject, body = report.build_report(None, cfg, len(todo), now, problems, notes)
+    if args.json:
+        sys.stdout.write(json.dumps({"subject": subject, "body": body}, ensure_ascii=False) + "\n")
+    else:
+        sys.stdout.write(f"{subject}\n\n{body}\n")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rmv-monitor", description="RMV Echtzeit-Monitoring")
     p.add_argument("--log-level", default=None)
@@ -257,6 +279,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("check-config", help="Konfiguration prüfen").set_defaults(func=cmd_check_config)
     sub.add_parser("test-mail", help="Testmail senden").set_defaults(func=cmd_test_mail)
+
+    r = sub.add_parser("lagebericht", help="Lagebericht der letzten 24 Stunden ausgeben (nur lesend)")
+    r.add_argument("--json", action="store_true", help="als JSON (subject, body) für den Wächter")
+    r.add_argument("--problem", action="append", help="zusätzlicher Punkt „zu prüfen“ (mehrfach)")
+    r.add_argument("--hinweis", action="append", help="zusätzliche Zeile unter „Server“ (mehrfach)")
+    r.set_defaults(func=cmd_report)
 
     n = sub.add_parser("notify", help="Betriebsmeldung per Mail senden")
     n.add_argument("subject")

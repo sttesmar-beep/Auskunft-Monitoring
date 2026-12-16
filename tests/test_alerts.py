@@ -272,7 +272,7 @@ def test_only_mail_kinds_are_mailed(
     found = [alerts.Finding("outage:line:Bus 1", "outage", "Linie Bus 1", "d")]
     monkeypatch.setattr(alerts, "evaluate", lambda *_a: found)
     out = Outbox()
-    assert cfg.alerts.mail_kinds == ("collector", "no_rt_stop", "no_rt_all")
+    assert cfg.alerts.mail_kinds == ("collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle")
     alerts.run_alerts(conn, cfg, T0, out)
     alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=10), out)
     assert out.mails == [] and active_keys(conn) == {"outage:line:Bus 1"}

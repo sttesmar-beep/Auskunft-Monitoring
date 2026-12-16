@@ -25,14 +25,25 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Quote niedrig | Gesamtquote der letzten 60 min unter einer Schwelle – **standardmäßig aus** (`low_quote_threshold = 0`) |
 | Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich |
 | Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit |
+| Erfassung unplausibel | Die letzten 3 Messungen einer Haltestelle (`alerts.implausible_runs`) kamen nur über den Ersatzweg (Text der Seite statt Datenabruf) **oder** hatten jeweils weniger als 30 % (`alerts.implausible_min_share`) der Abfahrten, die zu dieser Uhrzeit (± 1 h) in den letzten 7 Tagen üblich waren (mind. 5 Vergleichsmessungen). Meist hat rmv.de die Auskunft geändert – die Zahlen sind dann nicht verlässlich |
+| Messrunde zu lang | Eine Messrunde (letzte Messdauer je Haltestelle + Pausen) dauert mehr als 80 % des Messtakts (`alerts.slow_cycle_share`) – Takt verlängern oder Haltestellen reduzieren, sonst fallen Messungen aus |
 
 Jeder Alarm wird einmal gemeldet, nach 24 h erinnert und mit einer **OK-Meldung** beendet, sobald er nicht mehr
 zutrifft. „Keine Echtzeit …“ gilt erst als behoben, wenn wieder eine Prognose angezeigt wurde („OK: Echtzeit wieder
 da“, mit Dauer der Störung) – gestörte Messungen beenden den Alarm nicht. Betreff: `[RMV-Monitor] ALARM: …` bzw.
 `[RMV-Monitor] OK: …`.
 
-Per Mail gehen standardmäßig nur „Keine Echtzeit an allen Haltestellen“, „Keine Echtzeit an Haltestelle“ und
-„Erfassung gestört“; alle übrigen stehen nur im Dashboard (Reiter „Alarme 7 Tage“).
+Per Mail gehen standardmäßig nur „Keine Echtzeit an allen Haltestellen“, „Keine Echtzeit an Haltestelle“,
+„Erfassung gestört“, „Erfassung unplausibel“ und „Messrunde zu lang“; alle übrigen stehen nur im Dashboard
+(Reiter „Alarme 7 Tage“). Wer die Mail-Auswahl schon einmal im Dashboard gespeichert hat oder in `monitor.toml`
+`mail_kinds` einträgt, muss neue Alarmarten dort selbst anhaken.
+
+Ist nur **eine** Haltestelle aktiv, zeigt das Dashboard einen Hinweis: der Sammelalarm „an allen Haltestellen“
+braucht mindestens zwei.
+
+Zusätzlich prüft der **Wächter** auf dem Server alle 15 min Container, Sicherung und Speicher, und jeden Morgen
+um 06:30 kommt ein **Lagebericht** per Mail (Messungen, Quote, Haltestellen, aktive Alarme, Sicherung,
+Speicher). Bleibt der Lagebericht aus, ist der Server oder der Mailversand gestört. Details: `docs/betrieb.md`.
 
 ## Dashboard
 Oben die **Ampel je Haltestelle** nach der letzten Messung: 🟢 mindestens eine Prognose auf der Tafel,

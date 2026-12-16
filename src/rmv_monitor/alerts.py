@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import statistics
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -29,6 +30,8 @@ KIND_LABELS = {
     "low_quote": "Quote niedrig",
     "never_rt": "Nie Echtzeit (Anbindung fehlt?)",
     "always_on_time": "Prognose immer = Soll",
+    "implausible": "Erfassung unplausibel",
+    "slow_cycle": "Messrunde zu lang",
 }
 
 
@@ -36,6 +39,8 @@ OK_TEXTS = {
     "no_rt_stop": "Echtzeit wieder da",
     "no_rt_all": "Echtzeit wieder da",
     "collector": "Erfassung läuft wieder",
+    "implausible": "Erfassung wieder plausibel",
+    "slow_cycle": "Messrunde wieder im Takt",
 }
 
 
@@ -200,6 +205,8 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
             )
         )
 
+    findings += _quality(conn, cfg, now)
+
     # Plötzlicher Ausfall: sonst ≥ X % Quote, in den letzten N Messungen 0 %
     since = now - timedelta(days=a.outage_baseline_days)
     for dim in ("operator", "line"):
@@ -284,6 +291,77 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
                     )
                 )
     return findings
+
+
+def _minutes_apart(a: datetime, b: datetime) -> float:
+    """Abstand zweier Uhrzeiten (ohne Datum) in Minuten, über Mitternacht hinweg."""
+    d = abs((a.hour * 60 + a.minute) - (b.hour * 60 + b.minute))
+    return min(d, 1440 - d)
+
+
+def _quality(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Finding]:
+    """Erfassung unplausibel (Ersatzweg über die Seite oder viel weniger Abfahrten als üblich) und
+    Messrunde zu lang (passt bald nicht mehr in den Takt)."""
+    a = cfg.alerts
+    out: list[Finding] = []
+    n = a.implausible_runs
+    if n > 0:
+        by_stop: dict[str, list[metrics.RunStatus]] = defaultdict(list)
+        for r in metrics.recent_runs(conn, now - timedelta(days=7)):
+            if r.ok:
+                by_stop[r.stop_id].append(r)
+        for stop in cfg.stops:
+            rs = by_stop.get(stop.id, [])
+            last, earlier = rs[-n:], rs[:-n]
+            if len(last) < n:
+                continue
+            subject = f"{stop.name} ({stop.id})"
+            if all(r.source != "net" for r in last):
+                out.append(
+                    Finding(
+                        f"implausible:{stop.id}",
+                        "implausible",
+                        subject,
+                        f"{n} Messungen in Folge nur über den Ersatzweg (Seite statt Datenabruf) – "
+                        "hat rmv.de die Auskunft geändert?",
+                    )
+                )
+                continue
+            local = last[-1].run_ts.astimezone(cfg.tz)
+            usual = [
+                r.n_departures for r in earlier if _minutes_apart(r.run_ts.astimezone(cfg.tz), local) <= 60
+            ]
+            if len(usual) < 5:
+                continue  # zu wenig Vergleich (neue Haltestelle)
+            typical = statistics.median(usual)
+            if typical > 0 and all(r.n_departures < a.implausible_min_share * typical for r in last):
+                out.append(
+                    Finding(
+                        f"implausible:{stop.id}",
+                        "implausible",
+                        subject,
+                        f"{n} Messungen in Folge nur {last[-1].n_departures} Abfahrten, üblich sind "
+                        f"etwa {typical:g} zu dieser Uhrzeit – Tafel unvollständig erfasst?",
+                    )
+                )
+    share = a.slow_cycle_share
+    interval_s = cfg.schedule.interval_min * 60
+    if share > 0 and cfg.stops:
+        est = metrics.cycle_estimate_s(
+            conn, [s.id for s in cfg.stops], cfg.schedule.pause_between_stops_s, now - timedelta(days=1)
+        )
+        if est is not None and est > share * interval_s:
+            out.append(
+                Finding(
+                    "slow_cycle",
+                    "slow_cycle",
+                    "Messrunde",
+                    f"eine Messrunde dauert etwa {round(est / 60)} min ({est:.0f} s) für {len(cfg.stops)} "
+                    f"Haltestellen bei {cfg.schedule.interval_min} min Takt (Schwelle {_pct(share)}) – "
+                    "Takt verlängern oder Haltestellen reduzieren",
+                )
+            )
+    return out
 
 
 def duration_text(td: timedelta) -> str:

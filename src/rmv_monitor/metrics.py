@@ -267,6 +267,16 @@ def counts_for_realtime(run: StopRun) -> bool:
     return run.ok and run.departures > 0
 
 
+STATUS_LABELS = {
+    "ok": "🟢 Echtzeit",
+    "no_rt": "🔴 keine Echtzeit",
+    "no_departures": "⚪ keine Abfahrten",
+    "failed": "⚪ Messung gestört",
+    "no_data": "⚪ noch keine Messung",
+}
+PENDING_LABEL = "⏳ wird eingerichtet"
+
+
 def stop_status(run: StopRun | None) -> str:
     """Ampel einer Haltestelle nach ihrer letzten Messung.
 
@@ -280,6 +290,25 @@ def stop_status(run: StopRun | None) -> str:
     if run.departures == 0:
         return "no_departures"
     return "ok" if run.with_rt else "no_rt"
+
+
+def cycle_estimate_s(
+    conn: sqlite3.Connection, stop_ids: Iterable[str], pause_s: float, since: datetime
+) -> float | None:
+    """Geschätzte Dauer einer Messrunde: letzte Messdauer je Haltestelle (seit `since`) + Pausen dazwischen.
+
+    None, wenn es seit `since` keine Messung dieser Haltestellen gibt.
+    """
+    ids = set(stop_ids)
+    rows = conn.execute(
+        "SELECT r.stop_id, r.duration_s FROM runs r WHERE r.id IN "
+        "(SELECT MAX(id) FROM runs WHERE run_ts >= ? GROUP BY stop_id) ORDER BY r.stop_id",
+        (to_db_ts(since),),
+    ).fetchall()
+    durations = [r["duration_s"] or 0.0 for r in rows if r["stop_id"] in ids]
+    if not durations:
+        return None
+    return round(sum(durations) + pause_s * (len(ids) - 1), 2)
 
 
 def window(now: datetime, days: float) -> tuple[datetime, datetime]:

@@ -12,7 +12,7 @@ fi
 
 run() { if command -v uv >/dev/null && [[ -f uv.lock && -z "${IN_IMAGE:-}" && ! -d /opt/venv ]]; then uv run --frozen "$@"; else "$@"; fi; }
 
-echo "== Format";     run ruff format --check src tests
-echo "== Linter";     run ruff check src tests
+echo "== Format";     run ruff format --check src tests tools
+echo "== Linter";     run ruff check src tests tools
 echo "== Typprüfung"; run mypy
 echo "== Tests";      run pytest -q

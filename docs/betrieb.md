@@ -13,7 +13,8 @@ Alle Befehle als root bzw. mit `sudo`, im Programmordner `/opt/rmv-monitor`.
 | Daten | `/var/lib/rmv-monitor/daten/monitor.sqlite` (gehört uid 1001) |
 | Sicherungen | lokal: `/var/lib/rmv-monitor/sicherungen/` · zweiter Ort: `ZWEITER_ORT` in `/etc/rmv-monitor/sicherung.conf` |
 | Protokolle | Update: `/var/log/rmv-monitor/update.log` · Sicherung: `/var/log/rmv-monitor/sicherung.log` · Dienste: `docker compose logs` |
-| Zeitpläne | systemd: `rmv-monitor-sicherung.timer` (täglich 02:40), `rmv-monitor-probe.timer` (monatlich am 1., 03:20) |
+| Zeitpläne | systemd: `rmv-monitor-sicherung.timer` (täglich 02:40), `rmv-monitor-probe.timer` (monatlich am 1., 03:20), `rmv-monitor-waechter.timer` (alle 15 min), `rmv-monitor-lagebericht.timer` (täglich 06:30) |
+| Wächter | `tools/waechter.py` (Python des Servers, ohne Docker): Zustand `/var/lib/rmv-monitor/waechter.json`, Protokoll `journalctl -u rmv-monitor-waechter` |
 
 ## Ersteinrichtung
 Voraussetzung: Docker mit Compose-Plugin.
@@ -120,6 +121,38 @@ Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Da
 Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
 Beispiel: Seit dem Löschen von Haltestellen hat die Datenbank Schema 4. Springt dieses Update nach dem
 Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 4, Programm kennt nur 3“.
+
+## Wächter und Lagebericht
+Der Wächter läuft alle 15 min auf dem Server selbst (nicht in Docker) und mailt direkt per SMTP
+(Zugang aus `monitor.env`, Empfänger aus dem Dashboard bzw. `MAIL_TO`). Er meldet einmal, erinnert nach 24 h
+und schickt „OK“, wenn behoben:
+- Container `collector`/`dashboard` fehlt, läuft nicht oder ist „unhealthy“ (beim Collector heißt das meist:
+  letzte Messung zu alt – Chromium startet nicht, rmv.de blockt, Programm hängt)
+- Docker nicht erreichbar
+- letzte Sicherung älter als 26 h oder fehlgeschlagen
+- weniger als 10 % Speicher frei (Daten- und Systemplatte)
+
+Betreff: `[RMV-Monitor] ALARM: Server – …` bzw. `[RMV-Monitor] OK: Server – …`. Auch die Meldungen von
+Sicherung, Probe-Wiederherstellung und Update gehen jetzt direkt vom Server (Rückfall: über das Image).
+
+Täglich um 06:30 kommt der **Lagebericht** (Betreff `[RMV-Monitor] Lagebericht TT.MM.: alles in Ordnung` bzw.
+`… N Punkte prüfen`). **Bleibt er aus, stimmt etwas mit dem Server oder dem Mailversand nicht.**
+
+Jetzt prüfen bzw. Lagebericht jetzt senden:
+```bash
+sudo systemctl start rmv-monitor-waechter.service && journalctl -u rmv-monitor-waechter -n 20 --no-pager
+```
+```bash
+sudo systemctl start rmv-monitor-lagebericht.service && journalctl -u rmv-monitor-lagebericht -n 20 --no-pager
+```
+Lagebericht nur ansehen (ohne Mail):
+```bash
+cd /opt/rmv-monitor && sudo docker compose exec -T collector rmv-monitor lagebericht
+```
+Gemeldete Server-Probleme vergessen (z. B. nach einer Wartung; nächster Lauf meldet Bestehendes neu):
+```bash
+sudo rm /var/lib/rmv-monitor/waechter.json
+```
 
 ## Sicherung
 Sofort sichern:

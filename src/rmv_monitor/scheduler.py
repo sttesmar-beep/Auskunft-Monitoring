@@ -6,6 +6,7 @@ import logging
 import signal
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta
@@ -48,6 +49,7 @@ def run_cycle(
     collector_factory: Callable[..., AbstractContextManager[Any]] = Collector,
 ) -> list[db.RunResult]:
     results: list[db.RunResult] = []
+    started = time.monotonic()
     with collector_factory(cfg, debug_dir=debug_dir) as collector:
         for i, stop in enumerate(stops or cfg.stops):
             if stop_event and stop_event.is_set():
@@ -65,6 +67,14 @@ def run_cycle(
                 kept = stops_mod.record_result(conn, stop, r, now)
                 if kept is not None:
                     db.save_run(conn, kept)
+    elapsed = time.monotonic() - started
+    limit = cfg.alerts.slow_cycle_share * cfg.schedule.interval_min * 60
+    if limit > 0 and elapsed > limit:
+        log.warning(
+            "Messrunde dauerte %.0f s, Takt %d min – Takt verlängern oder Haltestellen reduzieren",
+            elapsed,
+            cfg.schedule.interval_min,
+        )
     ok = sum(r.ok for r in results)
     log.info(
         "Messung: %d/%d Haltestellen ok, %d Abfahrten",

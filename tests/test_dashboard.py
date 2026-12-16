@@ -84,6 +84,7 @@ def test_dashboard_shows_lights(cfg: Config, conn: sqlite3.Connection) -> None:
     table = _table_with(at, "Status")
     assert list(table["Haltestelle"]) == [stop.name]
     assert list(table["Status"]) == ["🔴 keine Echtzeit"]
+    assert any("mindestens 2" in w.value for w in at.warning)  # nur 1 aktive Haltestelle
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -110,6 +111,7 @@ def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
         names = {e.name: e for e in stops.list_stops(conn)}
     assert set(names) == {"Gießen Bahnhof", "Wiesbaden Hauptbahnhof"}
     assert "⏳ wird eingerichtet" in list(_table_with(at, "Status")["Status"])
+    assert not any("mindestens 2" in w.value for w in at.warning)  # 2 aktiv (eine noch ohne ID)
 
     # doppelt -> verständlicher Fehler, nichts angelegt
     at.text_input(key="new_stop_name").input("wiesbaden hauptbahnhof")
@@ -191,7 +193,14 @@ def test_dashboard_alarm_settings(cfg: Config, monkeypatch: pytest.MonkeyPatch) 
             "alerts.no_rt_all_minutes": 20,
             "alerts.outage_baseline_quote": 0.7,
             "alerts.off_kinds": ("never_rt",),
-            "alerts.mail_kinds": ("collector", "no_rt_stop", "no_rt_all", "outage"),
+            "alerts.mail_kinds": (
+                "collector",
+                "no_rt_stop",
+                "no_rt_all",
+                "outage",
+                "implausible",
+                "slow_cycle",
+            ),
             "mail.recipients": ("a@example.de", "b@example.de"),
         }
     log_table = _table_with(at, "Einstellung")

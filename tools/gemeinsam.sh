@@ -35,9 +35,11 @@ compose() {
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
-# Betriebsmeldung per Mail (über das Image; ohne Mail-Einrichtung nur Protokoll)
+# Betriebsmeldung per Mail: direkt vom Server (tools/waechter.py, ohne Docker), notfalls über das Image.
+# Ohne Mail-Einrichtung nur Protokoll.
 melden() {
   local betreff="$1" text="$2"
+  python3 "$REPO_DIR/tools/waechter.py" melden "$betreff" "$text" >/dev/null 2>&1 && return 0
   compose run --rm --no-deps -T collector rmv-monitor notify "$betreff" "$text" >/dev/null 2>&1 \
     || log "WARNUNG: Meldung konnte nicht gesendet werden: $betreff"
 }

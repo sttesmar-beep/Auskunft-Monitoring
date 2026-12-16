@@ -30,8 +30,18 @@ class ConfigError(ValueError):
 
 
 # Alarmarten (Bezeichnungen in alerts.KIND_LABELS; ein Test prüft, dass beide Listen übereinstimmen)
-ALERT_KINDS = ("collector", "no_rt_stop", "no_rt_all", "outage", "low_quote", "never_rt", "always_on_time")
-DEFAULT_MAIL_KINDS = ("no_rt_all", "no_rt_stop", "collector")
+ALERT_KINDS = (
+    "collector",
+    "no_rt_stop",
+    "no_rt_all",
+    "outage",
+    "low_quote",
+    "never_rt",
+    "always_on_time",
+    "implausible",
+    "slow_cycle",
+)
+DEFAULT_MAIL_KINDS = ("no_rt_all", "no_rt_stop", "collector", "implausible", "slow_cycle")
 
 
 @dataclass(frozen=True)
@@ -70,6 +80,9 @@ class AlertConfig:
     collector_failed_runs: int = 3
     no_rt_stop_minutes: int = 15  # 0 = Regel aus
     no_rt_all_minutes: int = 15  # 0 = Regel aus
+    implausible_runs: int = 3  # „Erfassung unplausibel“ nach N Messungen in Folge (0 = aus)
+    implausible_min_share: float = 0.3  # … mit weniger Abfahrten als dieser Anteil des Üblichen
+    slow_cycle_share: float = 0.8  # „Messrunde zu lang“: über diesem Anteil des Takts (0 = aus)
     reminder_hours: int = 24
     off_kinds: tuple[str, ...] = ()  # abgeschaltete Alarmarten
     mail_kinds: tuple[str, ...] = DEFAULT_MAIL_KINDS  # nur diese per Mail, alle anderen nur im Dashboard
@@ -169,7 +182,7 @@ def _kinds(value: Any, name: str) -> tuple[str, ...]:
 
 def validate_alerts(alerts: AlertConfig) -> AlertConfig:
     """Prüfen und vereinheitlichen (gilt für Datei und Dashboard)."""
-    for name in ("outage_baseline_quote", "low_quote_threshold"):
+    for name in ("outage_baseline_quote", "low_quote_threshold", "implausible_min_share", "slow_cycle_share"):
         if not 0 <= getattr(alerts, name) <= 1:
             raise ConfigError(f"alerts.{name} ist ein Anteil zwischen 0 und 1 (z. B. 0.85)")
     for name, value in vars(alerts).items():
