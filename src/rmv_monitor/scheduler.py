@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from rmv_monitor import alerts, config, db
+from rmv_monitor import stops as stops_mod
 from rmv_monitor.collector import Collector
 from rmv_monitor.config import Config, Schedule, Stop
 from rmv_monitor.mailer import send_mail
@@ -58,8 +59,11 @@ def run_cycle(
             results.append(collector.collect(stop))
     if save:
         with db.opened(db_file) as conn:
-            for r in results:
-                db.save_run(conn, r)
+            now = datetime.now(cfg.tz)
+            for stop, r in zip(stops or cfg.stops, results, strict=False):
+                kept = stops_mod.record_result(conn, stop, r, now)
+                if kept is not None:
+                    db.save_run(conn, kept)
     ok = sum(r.ok for r in results)
     log.info(
         "Messung: %d/%d Haltestellen ok, %d Abfahrten",
@@ -68,6 +72,42 @@ def run_cycle(
         sum(len(r.departures) for r in results),
     )
     return results
+
+
+def effective_config(cfg: Config, db_file: Path, sync: bool = True) -> tuple[Config, tuple[Stop, ...]]:
+    """Konfiguration mit den Haltestellen aus der Datenbank + Messauftrag (auch noch einzurichtende).
+
+    sync=False liest nur (ohne Datenbank gilt die Datei) – für Prüfungen, die nichts schreiben dürfen.
+    """
+    if not sync and not db_file.exists():
+        return cfg, cfg.stops
+    with db.opened(db_file, readonly=not sync) as conn:
+        eff, pending = stops_mod.effective(conn, cfg, sync=sync)
+    return eff, eff.stops + tuple(stops_mod.as_stop(e) for e in pending)
+
+
+def measure(
+    cfg: Config,
+    db_file: Path,
+    debug_dir: Path | None = None,
+    save: bool = True,
+    stop_event: threading.Event | None = None,
+    collector_factory: Callable[..., AbstractContextManager[Any]] = Collector,
+) -> list[db.RunResult]:
+    """Alle aktiven Haltestellen (Datenbank + Datei) messen; neue bekommen dabei ihre HAFAS-ID."""
+    eff, todo = effective_config(cfg, db_file, sync=save)
+    if not todo:
+        log.info("Keine aktive Haltestelle – im Dashboard eine Haltestelle hinzufügen")
+        return []
+    return run_cycle(
+        eff,
+        db_file,
+        stops=todo,
+        debug_dir=debug_dir,
+        save=save,
+        stop_event=stop_event,
+        collector_factory=collector_factory,
+    )
 
 
 def check_alerts(cfg: Config, db_file: Path, now: datetime) -> alerts.Notification:
@@ -97,8 +137,9 @@ def run_forever(stop_event: threading.Event | None = None) -> None:
         now = datetime.now(cfg.tz)
         if in_operating_hours(cfg.schedule, now):
             try:
-                run_cycle(cfg, config.db_path(), stop_event=stop_event)
-                check_alerts(cfg, config.db_path(), datetime.now(cfg.tz))
+                measure(cfg, config.db_path(), stop_event=stop_event)
+                eff, _ = effective_config(cfg, config.db_path())
+                check_alerts(eff, config.db_path(), datetime.now(cfg.tz))
             except Exception:
                 log.exception("Messung fehlgeschlagen")
         else:

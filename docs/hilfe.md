@@ -19,8 +19,8 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Alarm | Bedeutung |
 |---|---|
 | Erfassung gestört | Eine Haltestelle ließ sich N-mal in Folge nicht abrufen (z. B. rmv.de blockt, Layout geändert) |
-| Keine Echtzeit an Haltestelle | 3 Messungen in Folge Abfahrten auf der Tafel, aber **keine einzige** Prognose (ganze Tafel; fehlgeschlagene Messungen zählen nicht) |
-| Keine Echtzeit an allen Haltestellen | Sammelmeldung, wenn das an allen (mind. 2) Haltestellen gleichzeitig zutrifft – Echtzeitsystem im Hintergrund prüfen |
+| Keine Echtzeit an Haltestelle | Seit mindestens 15 min (`alerts.no_rt_stop_minutes`) Abfahrten auf der Tafel, aber **keine einzige** Prognose (ganze Tafel; fehlgeschlagene Messungen zählen nicht, die letzte gültige Messung muss jünger als 15 min sein). Bei 10-min-Takt meldet sich der Alarm also nach etwa 20 min |
+| Keine Echtzeit an allen Haltestellen | Seit mindestens 15 min (`alerts.no_rt_all_minutes`) an **allen** aktiven Haltestellen (mind. 2) keine Prognose – Echtzeitsystem im Hintergrund prüfen. Unabhängig vom Alarm je Haltestelle abschaltbar (0 = aus) |
 | Ausfall Echtzeit | Linie/Betreiber mit sonst ≥ 80 % Quote hat in N Messungen in Folge keine Prognose |
 | Quote niedrig | Gesamtquote der letzten 60 min unter einer Schwelle – **standardmäßig aus** (`low_quote_threshold = 0`) |
 | Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich |
@@ -31,5 +31,18 @@ Jeder Alarm wird einmal gemeldet, nach 24 h erinnert und als „behoben“ gemel
 ## Dashboard
 Oben die **Ampel je Haltestelle** nach der letzten Messung: 🟢 mindestens eine Prognose auf der Tafel,
 🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle, noch keine Messung).
+Neue Haltestellen bekommen „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
 Zeitraum und abgefragte Haltestellen links wählen. Tabellen sind nach Quote sortiert, schlechteste zuerst.
 „Messungen 24 h“ zeigt, ob der Abruf funktioniert (Quelle `net` = HAFAS-Daten, `dom` = Textauswertung).
+
+## Haltestellen verwalten
+Im Dashboard unter **„Haltestellen verwalten“**:
+- **Hinzufügen:** nur den Namen eintragen, **genau** wie er in der RMV-Auskunft als Vorschlag erscheint
+  (z. B. „Wiesbaden Hauptbahnhof“). Bei der nächsten Messung (spätestens nach einem Takt) sucht der Collector den
+  Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“;
+  dann den Eintrag entfernen und mit dem richtigen Namen neu anlegen.
+- **Deaktivieren/Aktivieren:** deaktivierte Haltestellen werden nicht mehr gemessen und zählen für keinen Alarm;
+  der Verlauf bleibt erhalten.
+- **Entfernen:** nur solange noch keine HAFAS-ID ermittelt ist (Messdaten werden nie gelöscht).
+- Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
+  Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).

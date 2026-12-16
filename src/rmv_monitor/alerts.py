@@ -42,6 +42,22 @@ def _pct(q: float | None) -> str:
     return "–" if q is None else f"{q * 100:.0f} %".replace(".", ",")
 
 
+def _no_rt_streak(usable: list[metrics.StopRun], now: datetime, minutes: int) -> list[metrics.StopRun]:
+    """Aussagekräftige Messungen seit der letzten Prognose, wenn sie mindestens `minutes` zurückreichen.
+
+    Leer, wenn es in diesem Zeitraum eine Prognose gab oder die letzte aussagekräftige Messung älter
+    als `minutes` ist (dann gibt es keine Aussage, dafür meldet sich „Erfassung gestört“).
+    """
+    limit = now - timedelta(minutes=minutes)
+    i = len(usable)
+    while i > 0 and not usable[i - 1].with_rt:
+        i -= 1
+    streak = usable[i:]
+    if not streak or streak[0].run_ts > limit or streak[-1].run_ts < limit:
+        return []
+    return streak
+
+
 def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Finding]:
     a = cfg.alerts
     h = cfg.metrics.horizon_min
@@ -64,45 +80,46 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
                 )
             )
 
-    # Haltestelle: in den letzten N aussagekräftigen Messungen Abfahrten, aber keine einzige Prognose.
-    # Fehlgeschlagene Messungen und Tafeln nur mit Ausfällen zählen weder dafür noch dagegen.
-    if a.no_rt_stop_runs > 0:
-        stop_runs = metrics.stop_runs(conn, now - timedelta(days=1))
-        flagged: list[str] = []
-        judged = 0
-        for stop in cfg.stops:  # nur abgefragte Haltestellen, sonst Dauer-Alarm nach dem Entfernen
-            usable = [r for r in stop_runs.get(stop.id, []) if metrics.counts_for_realtime(r)]
-            recent_runs = usable[-a.no_rt_stop_runs :]
-            if len(recent_runs) < a.no_rt_stop_runs:
+    # Haltestelle: seit mindestens M Minuten Abfahrten, aber keine einzige Prognose.
+    # Fehlgeschlagene Messungen und Tafeln nur mit Ausfällen zählen weder dafür noch dagegen;
+    # die letzte aussagekräftige Messung muss aber jünger als M Minuten sein.
+    stop_runs = metrics.stop_runs(conn, now - timedelta(days=1))
+    streaks = {
+        stop.id: [r for r in stop_runs.get(stop.id, []) if metrics.counts_for_realtime(r)]
+        for stop in cfg.stops  # nur abgefragte Haltestellen, sonst Dauer-Alarm nach dem Entfernen
+    }
+    if a.no_rt_stop_minutes > 0:
+        for stop in cfg.stops:
+            streak = _no_rt_streak(streaks[stop.id], now, a.no_rt_stop_minutes)
+            if not streak:
                 continue
-            judged += 1
-            if any(r.with_rt for r in recent_runs):
-                continue
-            flagged.append(stop.name)
             findings.append(
                 Finding(
                     key=f"no_rt_stop:{stop.id}",
                     kind="no_rt_stop",
                     subject=f"{stop.name} ({stop.id})",
                     detail=(
-                        f"{len(recent_runs)} Messungen in Folge keine einzige Prognose "
-                        f"({sum(r.departures for r in recent_runs)} Abfahrten, "
-                        f"seit {recent_runs[0].run_ts.astimezone(cfg.tz):%d.%m. %H:%M})"
+                        f"seit {streak[0].run_ts.astimezone(cfg.tz):%d.%m. %H:%M} keine einzige Prognose "
+                        f"({len(streak)} Messungen, {sum(r.departures for r in streak)} Abfahrten)"
                     ),
                 )
             )
-        if len(cfg.stops) >= 2 and judged == len(cfg.stops) and len(flagged) == judged:
-            findings.append(
-                Finding(
-                    key="no_rt_all",
-                    kind="no_rt_all",
-                    subject="alle Haltestellen",
-                    detail=(
-                        f"an allen {judged} Haltestellen keine Prognose – Echtzeitsystem im Hintergrund "
-                        "prüfen"
-                    ),
-                )
+    if (
+        a.no_rt_all_minutes > 0
+        and len(cfg.stops) >= 2
+        and all(_no_rt_streak(streaks[stop.id], now, a.no_rt_all_minutes) for stop in cfg.stops)
+    ):
+        findings.append(
+            Finding(
+                key="no_rt_all",
+                kind="no_rt_all",
+                subject="alle Haltestellen",
+                detail=(
+                    f"an allen {len(cfg.stops)} Haltestellen seit mindestens {a.no_rt_all_minutes} min "
+                    "keine Prognose – Echtzeitsystem im Hintergrund prüfen"
+                ),
             )
+        )
 
     # Plötzlicher Ausfall: sonst ≥ X % Quote, in den letzten N Messungen 0 %
     since = now - timedelta(days=a.outage_baseline_days)

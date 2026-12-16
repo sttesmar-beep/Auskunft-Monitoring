@@ -31,16 +31,17 @@ def cmd_run(_args: argparse.Namespace) -> int:
 
 
 def cmd_collect(args: argparse.Namespace) -> int:
-    from rmv_monitor.scheduler import run_cycle
+    from rmv_monitor.scheduler import effective_config, measure, run_cycle
 
     cfg = config.load_config()
-    results = run_cycle(
-        cfg,
-        config.db_path(),
-        stops=_stops(cfg, args.stops),
-        debug_dir=config.debug_dir() if args.debug else None,
-        save=not args.no_db,
-    )
+    debug_dir = config.debug_dir() if args.debug else None
+    if args.stops:
+        eff, _ = effective_config(cfg, config.db_path(), sync=False)
+        results = run_cycle(
+            eff, config.db_path(), stops=_stops(eff, args.stops), debug_dir=debug_dir, save=not args.no_db
+        )
+    else:
+        results = measure(cfg, config.db_path(), debug_dir=debug_dir, save=not args.no_db)
     for r in results:
         with_rt = sum(1 for d in r.departures if d.realtime and not d.cancelled)
         cancelled = sum(1 for d in r.departures if d.cancelled)
@@ -89,7 +90,9 @@ def cmd_parse_debug(args: argparse.Namespace) -> int:
 
 
 def cmd_alerts(args: argparse.Namespace) -> int:
-    cfg = config.load_config()
+    from rmv_monitor.scheduler import effective_config
+
+    cfg, _ = effective_config(config.load_config(), config.db_path(), sync=False)
     now = datetime.now(cfg.tz)
     if args.dry_run:
         with db.opened(config.db_path(), readonly=True) as conn:
@@ -138,9 +141,16 @@ def cmd_backup(args: argparse.Namespace) -> int:
 
 def cmd_selfcheck(args: argparse.Namespace) -> int:
     """Prüfung nach einem Update: Konfiguration, Datenbank, Kennzahlen, optional Live-Abruf."""
-    cfg = config.load_config()
-    log.info("Konfiguration ok: %d Haltestellen, Takt %d min", len(cfg.stops), cfg.schedule.interval_min)
+    from rmv_monitor.scheduler import effective_config
+
     path = Path(args.db) if args.db else config.db_path()
+    cfg, todo = effective_config(config.load_config(), path, sync=False)  # nur lesen
+    log.info(
+        "Konfiguration ok: %d Haltestellen (%d eingerichtet), Takt %d min",
+        len(todo),
+        len(cfg.stops),
+        cfg.schedule.interval_min,
+    )
     if path.exists():
         with db.opened(path, readonly=True) as conn:
             integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
@@ -162,6 +172,9 @@ def cmd_selfcheck(args: argparse.Namespace) -> int:
     if args.live:
         from rmv_monitor.scheduler import run_cycle
 
+        if not cfg.stops:
+            log.warning("Keine eingerichtete Haltestelle – Live-Abruf übersprungen")
+            return 0
         results = run_cycle(cfg, path, stops=cfg.stops[:1], save=False)
         if not results or not results[0].ok:
             log.error("Live-Abruf fehlgeschlagen: %s", results[0].error if results else "?")
@@ -170,9 +183,13 @@ def cmd_selfcheck(args: argparse.Namespace) -> int:
 
 
 def cmd_check_config(_args: argparse.Namespace) -> int:
-    cfg = config.load_config()
-    for s in cfg.stops:
-        log.info("Haltestelle %s: %s", s.id, s.name)
+    from rmv_monitor.scheduler import effective_config
+
+    _, todo = effective_config(config.load_config(), config.db_path(), sync=False)
+    for s in todo:
+        log.info("Haltestelle %s: %s", s.id or "(wird eingerichtet)", s.name)
+    if not todo:
+        log.warning("Keine aktive Haltestelle – im Dashboard eine hinzufügen")
     m = config.mail_config()
     log.info("Mail: %s", f"an {len(m.recipients)} Empfänger" if m.configured else "nicht eingerichtet")
     return 0

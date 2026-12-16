@@ -8,7 +8,7 @@ Alle Befehle als root bzw. mit `sudo`, im Programmordner `/opt/rmv-monitor`.
 | Programmordner | `/opt/rmv-monitor` (Git-Klon) |
 | Dienste | Docker Compose, Projekt `rmv-monitor`: `collector`, `dashboard`; Container laufen als `pwuser` (uid 1001), Neustart automatisch |
 | Dashboard | `http://127.0.0.1:8502` – von außen nur über den Reverse-Proxy (HTTPS) |
-| Konfiguration | `/etc/rmv-monitor/monitor.toml` (Haltestellen, Takt, Schwellen; wirkt ab nächstem Takt) |
+| Konfiguration | `/etc/rmv-monitor/monitor.toml` (Takt, Schwellen, Haltestellen zur Übernahme; wirkt ab nächstem Takt) |
 | Geheimnisse | `/etc/rmv-monitor/monitor.env` (chmod 600, SMTP) |
 | Daten | `/var/lib/rmv-monitor/daten/monitor.sqlite` (gehört uid 1001) |
 | Sicherungen | lokal: `/var/lib/rmv-monitor/sicherungen/` · zweiter Ort: `ZWEITER_ORT` in `/etc/rmv-monitor/sicherung.conf` |
@@ -30,7 +30,8 @@ sudo git checkout claude/blissful-sagan-3j99yd
 ```bash
 sudo tools/einrichten.sh
 ```
-Haltestellen eintragen (HAFAS-ID aus der Web-App-URL `…#!P|SQ!H|<ID>`):
+Haltestellen am einfachsten im Dashboard unter „Haltestellen verwalten“ anlegen (nur Name). Optional in der
+Datei (wird ins Dashboard übernommen; Takt, Schwellen usw. nur hier):
 ```bash
 sudo nano /etc/rmv-monitor/monitor.toml
 ```
@@ -117,6 +118,8 @@ sudo tools/update.sh --absichtlich-fehlschlagen
 ```
 Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Datenbank ggf. nicht lesen.
 Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
+Beispiel: Seit der Haltestellenverwaltung im Dashboard hat die Datenbank Schema 2. Springt dieses Update nach dem
+Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 2, Programm kennt nur 1“.
 
 ## Sicherung
 Sofort sichern:

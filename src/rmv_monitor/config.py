@@ -63,7 +63,8 @@ class AlertConfig:
     always_on_time_days: int = 3
     always_on_time_min_trips: int = 20
     collector_failed_runs: int = 3
-    no_rt_stop_runs: int = 3  # 0 = Regel aus
+    no_rt_stop_minutes: int = 15  # 0 = Regel aus
+    no_rt_all_minutes: int = 15  # 0 = Regel aus
     reminder_hours: int = 24
 
 
@@ -175,9 +176,11 @@ def _fill[T](cls: type[T], values: dict[str, Any], section: str) -> T:
 
 
 def parse_config(raw: dict[str, Any]) -> Config:
-    stops_raw = raw.get("stops")
-    if not isinstance(stops_raw, list) or not stops_raw:
-        raise ConfigError("Mindestens eine Haltestelle unter [[stops]] eintragen")
+    # Haltestellen in der Datei sind optional: sie werden in die Datenbank übernommen (siehe stops.py),
+    # neue legt man im Dashboard an.
+    stops_raw = raw.get("stops", [])
+    if not isinstance(stops_raw, list):
+        raise ConfigError("[[stops]] muss eine Liste von Haltestellen sein")
     stops: list[Stop] = []
     for i, s in enumerate(stops_raw, start=1):
         if not isinstance(s, dict):

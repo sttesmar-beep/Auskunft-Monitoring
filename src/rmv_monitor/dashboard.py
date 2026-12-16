@@ -1,18 +1,19 @@
-"""Streamlit-Dashboard (nur lesend). Start: rmv-monitor-dashboard bzw. `streamlit run dashboard.py`.
+"""Streamlit-Dashboard. Start: rmv-monitor-dashboard bzw. `streamlit run dashboard.py`.
 
-Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme.
+Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme. Geschrieben wird nur die
+Haltestellenliste (stops.py); Messdaten liest das Dashboard nur.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, tzinfo
 from typing import Any
 
 import altair as alt
 import streamlit as st
 
-from rmv_monitor import alerts, config, db, metrics
+from rmv_monitor import alerts, config, db, metrics, stops
 
 
 def _pct(q: float | None) -> str:
@@ -40,26 +41,120 @@ STATUS_LABELS = {
     "failed": "⚪ Messung gestört",
     "no_data": "⚪ noch keine Messung",
 }
+PENDING_LABEL = "⏳ wird eingerichtet"
 
 
-def stop_lights(conn: sqlite3.Connection, cfg: config.Config, now: datetime) -> list[dict[str, Any]]:
-    """Ampel je abgefragter Haltestelle nach ihrer letzten Messung (24 h), Reihenfolge wie Konfiguration."""
+def stop_lights(
+    conn: sqlite3.Connection, entries: list[stops.StopEntry], tz: tzinfo, now: datetime
+) -> list[dict[str, Any]]:
+    """Ampel je aktiver Haltestelle nach ihrer letzten Messung (24 h), Reihenfolge wie Haltestellenliste."""
     runs = metrics.stop_runs(conn, now - timedelta(days=1))
-    rows = []
-    for stop in cfg.stops:
-        stop_runs = runs.get(stop.id) or []
+    rows: list[dict[str, Any]] = []
+    for e in entries:
+        if not e.active:
+            continue
+        if e.hafas_id is None:
+            rows.append(
+                {
+                    "Status": PENDING_LABEL,
+                    "Haltestelle": e.name,
+                    "Letzte Messung": "",
+                    "Abfahrten": None,
+                    "mit Echtzeit": None,
+                    "Hinweis": e.note or "HAFAS-ID wird bei der nächsten Messung ermittelt",
+                }
+            )
+            continue
+        stop_runs = runs.get(e.hafas_id) or []
         last = stop_runs[-1] if stop_runs else None
         rows.append(
             {
                 "Status": STATUS_LABELS[metrics.stop_status(last)],
-                "Haltestelle": stop.name,
-                "Letzte Messung": last.run_ts.astimezone(cfg.tz).strftime("%d.%m. %H:%M") if last else "",
+                "Haltestelle": e.name,
+                "Letzte Messung": last.run_ts.astimezone(tz).strftime("%d.%m. %H:%M") if last else "",
                 "Abfahrten": last.departures if last else None,
                 "mit Echtzeit": last.with_rt if last else None,
-                "Hinweis": (last.error or "") if last else "",
+                "Hinweis": (last.error if last and last.error else e.note),
             }
         )
     return rows
+
+
+def _flash(kind: str, text: str) -> None:
+    """Meldung über den nächsten Seitenaufbau hinweg merken (st.rerun löscht sonst alles)."""
+    st.session_state["stop_msg"] = (kind, text)
+
+
+def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
+    """Haltestellen hinzufügen (nur Name), aktivieren/deaktivieren, ohne Messdaten entfernen."""
+    msg = st.session_state.pop("stop_msg", None)
+    with st.expander("Haltestellen verwalten", expanded=msg is not None):
+        if msg:
+            {"success": st.success, "error": st.error}[msg[0]](msg[1])
+        with st.form("new_stop", clear_on_submit=True):
+            name = st.text_input(
+                "Neue Haltestelle (Name genau wie im Vorschlag der RMV-Auskunft)",
+                key="new_stop_name",
+                max_chars=stops.NAME_MAX,
+                placeholder="z. B. Wiesbaden Hauptbahnhof",
+            )
+            if st.form_submit_button("Hinzufügen"):
+                try:
+                    entry = stops.add_stop(conn, name, now)
+                except stops.StopError as exc:
+                    _flash("error", str(exc))
+                else:
+                    _flash(
+                        "success",
+                        f"„{entry.name}“ angelegt – die HAFAS-ID ermittelt der Collector "
+                        "bei der nächsten Messung.",
+                    )
+                st.rerun()
+        entries = stops.list_stops(conn)
+        if not entries:
+            st.info("Noch keine Haltestelle angelegt.")
+            return
+        st.dataframe(
+            [
+                {
+                    "Haltestelle": e.name,
+                    "HAFAS-ID": e.hafas_id or "(wird ermittelt)",
+                    "aktiv": e.active,
+                    "Hinweis": e.note,
+                }
+                for e in entries
+            ],
+            hide_index=True,
+            use_container_width=True,
+        )
+        by_id = {e.rowid: e for e in entries}
+        picked = st.selectbox(
+            "Haltestelle auswählen",
+            list(by_id),
+            key="manage_stop",
+            format_func=lambda i: by_id[i].name if i in by_id else str(i),
+        )
+        chosen = by_id.get(picked) if picked is not None else None
+        if chosen is None:
+            return
+        c1, c2 = st.columns(2)
+        if c1.button("Deaktivieren" if chosen.active else "Aktivieren", key="toggle_stop"):
+            stops.set_active(conn, chosen.rowid, not chosen.active, now)
+            _flash("success", f"„{chosen.name}“ {'deaktiviert' if chosen.active else 'aktiviert'}.")
+            st.rerun()
+        if c2.button(
+            "Entfernen",
+            key="remove_stop",
+            disabled=not chosen.pending,
+            help="Nur ohne HAFAS-ID möglich; Haltestellen mit Messdaten werden deaktiviert.",
+        ):
+            try:
+                stops.remove_stop(conn, chosen.rowid)
+            except stops.StopError as exc:
+                _flash("error", str(exc))
+            else:
+                _flash("success", f"„{chosen.name}“ entfernt.")
+            st.rerun()
 
 
 def main() -> None:
@@ -71,11 +166,13 @@ def main() -> None:
         st.error(f"Konfiguration fehlerhaft: {exc}")
         return
     path = config.db_path()
-    if not path.exists():
-        st.info("Noch keine Messdaten vorhanden. Der Collector legt die Datenbank beim ersten Lauf an.")
-        return
-
     tz = cfg.tz
+    with db.opened(path) as conn:  # legt die Datenbank an, falls der Collector noch nie lief
+        manage_stops(conn, datetime.now(tz))
+        cfg, _pending = stops.effective(conn, cfg)
+        entries = stops.list_stops(conn)
+    names = {e.hafas_id: e.name for e in entries if e.hafas_id}
+
     today = datetime.now(tz).date()
     with st.sidebar:
         st.header("Filter")
@@ -83,7 +180,7 @@ def main() -> None:
             "Zeitraum (Sollzeit)", (today - timedelta(days=6), today), max_value=today, format="DD.MM.YYYY"
         )
         start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
-        stop_names = {s.id: s.name for s in cfg.stops}
+        stop_names = {s.id: s.name for s in cfg.stops}  # nur aktive, eingerichtete
         chosen = st.multiselect(
             "Abgefragte Haltestellen",
             list(stop_names),
@@ -102,12 +199,15 @@ def main() -> None:
             s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in chosen
         ]
         active = alerts.active_alerts(conn)
-        lights = stop_lights(conn, cfg, datetime.now(tz))
+        lights = stop_lights(conn, entries, tz, datetime.now(tz))
         runs = metrics.recent_runs(conn, datetime.now(tz) - timedelta(hours=24))
         last = db.last_run_ts(conn)
 
     st.subheader("Echtzeit je Haltestelle (letzte Messung)")
-    st.dataframe(lights, hide_index=True, use_container_width=True)
+    if lights:
+        st.dataframe(lights, hide_index=True, use_container_width=True)
+    else:
+        st.info("Keine aktive Haltestelle – unter „Haltestellen verwalten“ eine hinzufügen.")
     st.caption(
         "🟢 mindestens eine Abfahrt mit Prognose · 🔴 Abfahrten, aber keine einzige Prognose · "
         "⚪ keine Aussage möglich. Gezählt wird die ganze Tafel."
@@ -197,7 +297,7 @@ def main() -> None:
             [
                 {
                     "Zeit": r.run_ts.astimezone(tz).strftime("%d.%m. %H:%M"),
-                    "Haltestelle": cfg.stop_name(r.stop_id),
+                    "Haltestelle": names.get(r.stop_id) or cfg.stop_name(r.stop_id),
                     "ok": r.ok,
                     "Quelle": r.source or "",
                     "Abfahrten": r.n_departures,

@@ -23,7 +23,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -335,15 +335,7 @@ class Collector:
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:
                 result = self._attempt(stop, run_ts)
-                return RunResult(
-                    result.stop_id,
-                    result.run_ts,
-                    result.ok,
-                    result.source,
-                    result.departures,
-                    result.error,
-                    time.monotonic() - started,
-                )
+                return replace(result, duration_s=time.monotonic() - started)
             except Exception as exc:
                 first_line = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
                 if "crash" in first_line.lower() and attempt < MAX_ATTEMPTS:
@@ -402,13 +394,15 @@ class Collector:
                 raise
 
             board_ids = capture.board_stop_ids()
-            if board_ids and stop.id not in board_ids:
+            if board_ids and stop.id and stop.id not in board_ids:
                 log.warning(
                     "%s: Tafel kam für HAFAS-ID %s, konfiguriert ist ID %s – Name oder ID prüfen",
                     stop.name,
                     ", ".join(board_ids),
                     stop.id,
                 )
+            elif board_ids and not stop.id:
+                log.info("%s: neue Haltestelle, RMV meldet HAFAS-ID %s", stop.name, ", ".join(board_ids))
             elif board_ids:
                 log.info("%s: HAFAS-ID %s passt zur Konfiguration", stop.name, stop.id)
             payloads = capture.payloads()
@@ -440,6 +434,7 @@ class Collector:
                 source if ok else None,
                 departures,
                 None if ok else (search_error or "keine Abfahrten erkannt")[:500],
+                board_stop_ids=tuple(board_ids),
             )
         finally:
             context.close()
@@ -447,7 +442,7 @@ class Collector:
     def _write_debug(self, stop: Stop, run_ts: datetime, page: Page, capture: _Capture, text: str) -> None:
         assert self.debug_dir is not None
         self.debug_dir.mkdir(parents=True, exist_ok=True)
-        base = self.debug_dir / f"{stop.id}_{run_ts:%Y%m%d_%H%M%S}"
+        base = self.debug_dir / f"{stop.id or 'neu'}_{run_ts:%Y%m%d_%H%M%S}"
         Path(f"{base}_net.json").write_text(
             json.dumps(capture.payloads(), ensure_ascii=False, indent=1), encoding="utf-8"
         )

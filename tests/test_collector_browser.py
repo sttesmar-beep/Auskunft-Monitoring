@@ -357,3 +357,18 @@ def test_stop_id_match_no_warning(fast_cfg: Config, caplog: pytest.LogCaptureFix
     assert res.ok
     assert not [r for r in caplog.records if r.levelname == "WARNING" and "ID" in r.getMessage()]
     assert "HAFAS-ID 936433 passt" in caplog.text
+
+
+def test_new_stop_without_id(fast_cfg: Config, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Im Dashboard neu angelegt: nur der Name; die HAFAS-ID kommt aus der StationBoard-Anfrage."""
+    caplog.set_level(logging.INFO, logger="rmv_monitor")
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    res = _collect(
+        fast_cfg,
+        _hook(200, body, html=SEARCH_HTML),
+        debug=tmp_path / "debug",
+        stop=Stop("", "Gießen Bahnhof"),
+    )
+    assert res.ok and res.board_stop_ids == ("936433",), res.error
+    assert not [r for r in caplog.records if r.levelname == "WARNING" and "ID" in r.getMessage()]
+    assert all(p.name.startswith("neu_") for p in (tmp_path / "debug").iterdir())

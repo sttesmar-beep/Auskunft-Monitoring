@@ -4,7 +4,9 @@
 
 timezone = "Europe/Berlin"
 
-# Beliebig viele Haltestellen: je Eintrag HAFAS-ID und Name.
+# Haltestellen legt man am einfachsten im Dashboard an (nur der Name, die ID ermittelt der Collector).
+# Einträge hier werden beim nächsten Messtakt ins Dashboard übernommen, falls es sie dort noch nicht gibt.
+# Je Eintrag HAFAS-ID und Name.
 # Der Name muss GENAU so geschrieben sein wie im Vorschlag der RMV-Auskunft (Feld „Haltestelle/Ort“):
 # Der Collector tippt ihn ein und wählt nur einen Vorschlag mit genau diesem Namen.
 # Neue Haltestelle: Name eintragen, als ID vorerst irgendeine Zahl. Die erste Messung meldet im Protokoll
@@ -41,8 +43,9 @@ never_rt_min_trips = 10          # … bei mindestens so vielen Fahrten
 always_on_time_days = 3          # „Prognose = Soll“: alle Prognosen 0 min Abweichung (0 = Regel aus)
 always_on_time_min_trips = 20
 collector_failed_runs = 3        # „Erfassung gestört“: N Messungen einer Haltestelle in Folge fehlgeschlagen
-no_rt_stop_runs = 3              # „Keine Echtzeit an Haltestelle“: N Messungen in Folge Abfahrten, aber
-                                 # keine einzige Prognose (0 = aus); alle Haltestellen betroffen -> Sammelmeldung
+no_rt_stop_minutes = 15          # „Keine Echtzeit an Haltestelle“: seit N min Abfahrten, aber keine einzige
+                                 # Prognose (0 = aus). Bei 10-min-Takt meldet sich der Alarm nach 20 min.
+no_rt_all_minutes = 15           # „Keine Echtzeit an allen Haltestellen“ (mind. 2): seit N min nirgends (0 = aus)
 reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
 
 [collector]

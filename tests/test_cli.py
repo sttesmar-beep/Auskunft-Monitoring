@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -26,7 +27,11 @@ class FakeCollector:
         now = datetime.now(self.cfg.tz)
         if stop.id == "403":
             return RunResult(stop.id, now, False, None, [], "HTTP 403")
-        return RunResult(stop.id, now, True, "net", Generator().departures(now))
+        if stop.name == "Gibt es nicht":
+            return RunResult(stop.id, now, False, None, [], "kein Vorschlag passt genau zu „Gibt es nicht“")
+        board = (stop.id or "3006907",)  # neue Haltestelle: ID wie aus der StationBoard-Anfrage
+        deps = [replace(d, stop_id=stop.id) for d in Generator().departures(now)]  # wie der echte Collector
+        return RunResult(stop.id, now, True, "net", deps, board_stop_ids=board)
 
 
 def test_run_cycle_saves(cfg: Config) -> None:
@@ -100,3 +105,34 @@ def test_db_newer_schema_refused(tmp_path: Path) -> None:
         c.execute("PRAGMA user_version = 99")
     with pytest.raises(RuntimeError, match="Schema 99"):
         db.connect(p)
+
+
+def test_cycle_with_stops_from_dashboard(cfg: Config) -> None:
+    """Messschleife: Haltestellen aus Datei + Dashboard; neue bekommen ihre ID bei der ersten Messung."""
+    from rmv_monitor import stops
+
+    path = Path(os.environ["RMV_MONITOR_DB"])
+    now = datetime.now(cfg.tz)
+    with db.opened(path) as conn:
+        stops.add_stop(conn, "Wiesbaden Hauptbahnhof", now)
+        stops.add_stop(conn, "Gibt es nicht", now)
+    res = scheduler.measure(cfg, path, collector_factory=FakeCollector)
+    assert len(res) == 3
+    with db.opened(path, readonly=True) as conn:
+        runs = conn.execute("SELECT stop_id FROM runs ORDER BY id").fetchall()
+        assert [r[0] for r in runs] == ["3011016", "3006907"]  # ohne ID nichts gespeichert
+        assert {r[0] for r in conn.execute("SELECT DISTINCT stop_id FROM departures")} == {
+            "3011016",
+            "3006907",
+        }
+        entries = {e.name: e for e in stops.list_stops(conn)}
+    assert entries["Wiesbaden Hauptbahnhof"].hafas_id == "3006907"
+    assert entries["Gibt es nicht"].hafas_id is None and "kein Vorschlag" in entries["Gibt es nicht"].note
+    res = scheduler.measure(cfg, path, collector_factory=FakeCollector)
+    with db.opened(path, readonly=True) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM runs WHERE stop_id = '3006907'").fetchone()[0] == 2
+
+
+def test_cycle_without_any_stop(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = Path(os.environ["RMV_MONITOR_DB"])
+    assert scheduler.measure(replace(cfg, stops=()), path, collector_factory=FakeCollector) == []

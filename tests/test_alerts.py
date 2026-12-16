@@ -158,14 +158,15 @@ def no_rt_keys(conn: sqlite3.Connection, cfg: Config, now: datetime) -> set[str]
 
 
 def test_no_rt_at_stop(conn: sqlite3.Connection, cfg: Config) -> None:
-    """Haltestelle: 3 Messungen in Folge Abfahrten, aber keine einzige mit Prognose."""
+    """Seit mindestens 15 min Abfahrten, aber keine einzige Prognose (Takt 10 min -> nach 20 min)."""
     stop = cfg.stops[0].id
     last = board_runs(conn, stop, T0, "RRNN")
     assert no_rt_keys(conn, cfg, last) == set()
     last = board_runs(conn, stop, last + timedelta(minutes=10), "N")
     assert no_rt_keys(conn, cfg, last) == {f"no_rt_stop:{stop}"}
     f = next(f for f in alerts.evaluate(conn, quiet(cfg), last) if f.kind == "no_rt_stop")
-    assert cfg.stops[0].name in f.subject and "3 Messungen" in f.detail and "9 Abfahrten" in f.detail
+    assert cfg.stops[0].name in f.subject and "seit 16.12. 10:20" in f.detail
+    assert "3 Messungen" in f.detail and "9 Abfahrten" in f.detail
     last = board_runs(conn, stop, last + timedelta(minutes=10), "R")  # eine einzige Prognose genügt
     assert no_rt_keys(conn, cfg, last) == set()
 
@@ -188,7 +189,7 @@ def test_no_rt_only_configured_stops_and_switch_off(conn: sqlite3.Connection, cf
     assert no_rt_keys(conn, cfg, last) == set()  # nicht (mehr) konfiguriert -> kein Dauer-Alarm
     stop = cfg.stops[0].id
     last = board_runs(conn, stop, T0, "NNN")
-    off = replace(cfg, alerts=replace(cfg.alerts, no_rt_stop_runs=0))
+    off = replace(cfg, alerts=replace(cfg.alerts, no_rt_stop_minutes=0))
     assert no_rt_keys(conn, off, last) == set()
 
 
@@ -216,3 +217,22 @@ def test_low_quote_off_by_default(conn: sqlite3.Connection, cfg: Config) -> None
     last = fill(conn, 12, T0, rt=False)
     assert cfg.alerts.low_quote_threshold == 0
     assert "low_quote:gesamt" not in kinds(alerts.evaluate(conn, cfg, last))
+
+
+def test_no_rt_needs_recent_measurement(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Zuletzt nur gestörte Messungen: keine Aussage über Echtzeit (dafür gibt es „Erfassung gestört“)."""
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "NNNFF")
+    assert no_rt_keys(conn, cfg, last) == set()
+
+
+def test_no_rt_all_independent_of_stop_rule(conn: sqlite3.Connection, cfg: Config) -> None:
+    from rmv_monitor.config import Stop
+
+    a = replace(cfg.alerts, no_rt_stop_minutes=0, no_rt_all_minutes=15)
+    cfg = replace(cfg, stops=(Stop("A1", "A"), Stop("B2", "B")), alerts=a)
+    board_runs(conn, "A1", T0, "NNN")
+    last = board_runs(conn, "B2", T0, "NNN")
+    assert no_rt_keys(conn, cfg, last) == {"no_rt_all"}
+    f = next(f for f in alerts.evaluate(conn, quiet(cfg), last) if f.kind == "no_rt_all")
+    assert "seit mindestens 15 min" in f.detail

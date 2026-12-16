@@ -22,8 +22,6 @@ def test_multiple_stops() -> None:
 @pytest.mark.parametrize(
     "raw",
     [
-        {},
-        {"stops": []},
         {"stops": [{"id": "12a"}]},
         {"stops": [{"id": "1' OR 1=1"}]},
         {"stops": [{"id": "1000"}, {"id": "1000"}]},
@@ -56,3 +54,9 @@ def test_mail_config() -> None:
         {"SMTP_HOST": "smtp.example", "MAIL_FROM": "a@x", "MAIL_TO": "b@x, c@x,", "SMTP_PORT": "465"}
     )
     assert m.configured and m.recipients == ("b@x", "c@x") and m.port == 465 and m.starttls
+
+
+def test_stops_in_file_optional() -> None:
+    """Haltestellen dürfen auch nur im Dashboard (Datenbank) stehen."""
+    assert parse_config({}).stops == ()
+    assert parse_config({"stops": []}).stops == ()

@@ -82,8 +82,10 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
   - Playwright-Version in `pyproject.toml` und Basis-Image im `Dockerfile` nur gemeinsam ändern (Test prüft das).
   - RMV-Auskunft = HAFAS Lyra: Daten per POST an `https://www.rmv.de/auskunft/gate`, Cookie-Dialog, Service Worker
     (muss blockiert werden, sonst „Page crashed“). Siehe Kopfkommentar `collector.py`.
-  - Haltestelle aus der Adresse wird nicht übernommen: Collector sucht per Formular; `name` in der Konfiguration
-    muss **genau** dem RMV-Vorschlag entsprechen. Cookie-Dialog nur „Auswahl bestätigen“.
+  - Haltestellen liegen in der Datenbank (`stops.py`, Tabelle `stops`), verwaltet im Dashboard; `[[stops]]` aus
+    `monitor.toml` wird übernommen. Neue Haltestelle = nur Name, HAFAS-ID ermittelt der Collector bei der Messung.
+  - Haltestelle aus der Adresse wird nicht übernommen: Collector sucht per Formular; der Name muss
+    **genau** dem RMV-Vorschlag entsprechen. Cookie-Dialog nur „Auswahl bestätigen“.
   - HAFAS-Feldzuordnung (`hafas.py`) am 16.12.2026 mit echten Daten geprüft (`tests/daten/stationboard_echt.json`).
     DOM-Fallback (`dom.py`) ist noch **nicht mit echten Daten verifiziert**.
   - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).

@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -57,6 +57,20 @@ _MIGRATIONS: dict[int, str] = {
         last_seen_ts  TEXT NOT NULL,
         last_sent_ts  TEXT,
         resolved_ts   TEXT
+    );
+    """,
+    # 2: Haltestellen in der Datenbank (im Dashboard anlegen/deaktivieren). hafas_id NULL = wird bei der
+    #    nächsten Messung ermittelt. name_key = Name in Kleinschreibung (Dubletten-Prüfung, mit Umlauten).
+    2: """
+    CREATE TABLE stops (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        name_key    TEXT NOT NULL UNIQUE,
+        hafas_id    TEXT UNIQUE,
+        active      INTEGER NOT NULL DEFAULT 1,
+        note        TEXT NOT NULL DEFAULT '',
+        created_ts  TEXT NOT NULL,
+        updated_ts  TEXT NOT NULL
     );
     """,
 }
@@ -115,6 +129,7 @@ class RunResult:
     departures: list[Departure]
     error: str | None = None
     duration_s: float = 0.0
+    board_stop_ids: tuple[str, ...] = ()  # HAFAS-IDs, für die die Tafel angefragt wurde (nicht gespeichert)
 
 
 def save_run(conn: sqlite3.Connection, result: RunResult) -> int:
