@@ -81,6 +81,17 @@ def _methods(payload: Any, key: str = "svcResL") -> list[str]:
     return [str(s.get("meth")) for s in payload.get(key) or [] if isinstance(s, dict)]
 
 
+_LID_ID = re.compile(r"(?:^|@)L=([^@]+)@")
+
+
+def _stop_id_from_loc(loc: dict[str, Any]) -> str | None:
+    """HAFAS-ID aus einem Ortsobjekt: extId, sonst L=… aus der Ortskennung lid (A=1@O=…@L=…@)."""
+    if loc.get("extId"):
+        return str(loc["extId"])
+    m = _LID_ID.search(str(loc.get("lid") or ""))
+    return m.group(1) if m else None
+
+
 def _json_or_text(text: str | None) -> Any:
     if text is None:
         return None
@@ -139,6 +150,22 @@ class _Capture:
                 f" (Anfrage: {', '.join(asked) or '?'})"
             )
         return out
+
+    def board_stop_ids(self) -> list[str]:
+        """HAFAS-IDs der Haltestellen, für die eine Tafel angefragt wurde (aus der StationBoard-Anfrage)."""
+        ids: list[str] = []
+        for r in self.responses:
+            req = _json_or_text(r.request.post_data)
+            if not isinstance(req, dict):
+                continue
+            for svc in req.get("svcReqL") or []:
+                if not isinstance(svc, dict) or svc.get("meth") != "StationBoard":
+                    continue
+                loc = (svc.get("req") or {}).get("stbLoc") or {}
+                found = _stop_id_from_loc(loc) if isinstance(loc, dict) else None
+                if found and found not in ids:
+                    ids.append(found)
+        return ids
 
     def gate_log(self) -> list[dict[str, Any]]:
         """Alle HAFAS-Anfragen und -Antworten im Rohformat (Debug), auch ohne svcResL."""
@@ -374,6 +401,16 @@ class Collector:
                         log.debug("Debug-Ausgabe nach Fehler nicht möglich", exc_info=True)
                 raise
 
+            board_ids = capture.board_stop_ids()
+            if board_ids and stop.id not in board_ids:
+                log.warning(
+                    "%s: Tafel kam für HAFAS-ID %s, konfiguriert ist ID %s – Name oder ID prüfen",
+                    stop.name,
+                    ", ".join(board_ids),
+                    stop.id,
+                )
+            elif board_ids:
+                log.info("%s: HAFAS-ID %s passt zur Konfiguration", stop.name, stop.id)
             payloads = capture.payloads()
             departures = parse_payloads(payloads, stop.id, self.cfg.tz)
             source = "net"

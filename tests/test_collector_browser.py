@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -134,7 +135,7 @@ document.getElementById('ort').addEventListener('input', async (e) => {
 });
 document.getElementById('suchen').onclick = async () => {
   if (!gewaehlt) { document.getElementById('meldung').innerText = 'Bitte Haltestelle wählen'; return; }
-  await gate('StationBoard', {req: {stbLoc: {extId: gewaehlt}}});
+  await gate('StationBoard', {req: {stbLoc: {lid: 'A=1@O=Gießen Bahnhof@X=8663753@L=' + gewaehlt + '@'}}});
   document.getElementById('tafel').innerText = TAFEL;
 };
 </script></body></html>"""
@@ -309,7 +310,7 @@ def test_search_like_a_passenger(fast_cfg: Config, tmp_path: Path) -> None:
     res = _collect(fast_cfg, hook, debug=tmp_path / "debug")
     assert res.ok and res.source == "net" and len(res.departures) == 6, (res.error, log)
     assert seen == []  # nie „Alle bestätigen“ -> keine Webanalyse
-    assert len(log["stb_post"]) == 1 and '"936433"' in log["stb_post"][0]  # richtiger Vorschlag gewählt
+    assert len(log["stb_post"]) == 1 and "@L=936433@" in log["stb_post"][0]  # richtiger Vorschlag gewählt
     gate = json.loads(next((tmp_path / "debug").glob("*_gate.json")).read_text(encoding="utf-8"))
     by_meth = {tuple(e["request_methods"]): e for e in gate}
     assert by_meth[("LocDetails",)]["response"] == json.loads(LOC_DETAILS)  # auch ohne svcResL
@@ -338,3 +339,21 @@ def test_search_without_matching_suggestion(fast_cfg: Config) -> None:
     assert not res.ok and "stb_post" not in log
     assert res.error and "kein Vorschlag passt genau" in res.error
     assert "Haltestelle Gießen Oswaldsgarten" in res.error  # Vorschläge vollständig, nicht nur „Haltestelle“
+
+
+def test_stop_id_mismatch_is_logged(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    """Name passt, aber die HAFAS-ID der gefundenen Haltestelle weicht von der Konfiguration ab: Warnung."""
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    res = _collect(fast_cfg, _hook(200, body, html=SEARCH_HTML), stop=Stop("111111", "Gießen Bahnhof"))
+    assert res.ok  # gemessen wird trotzdem
+    warn = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any("111111" in m and "936433" in m for m in warn), warn
+
+
+def test_stop_id_match_no_warning(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="rmv_monitor")
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    res = _collect(fast_cfg, _hook(200, body, html=SEARCH_HTML))
+    assert res.ok
+    assert not [r for r in caplog.records if r.levelname == "WARNING" and "ID" in r.getMessage()]
+    assert "HAFAS-ID 936433 passt" in caplog.text
