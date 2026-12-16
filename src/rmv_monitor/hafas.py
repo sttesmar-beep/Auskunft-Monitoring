@@ -1,8 +1,11 @@
-"""Auswertung der HAFAS-mgate-Antworten (Methode StationBoard), wie sie die Web-App lädt.
+"""Auswertung der HAFAS-Antworten (Methode StationBoard), wie sie die Web-App lädt.
 
-Annahmen laut Konzept (noch mit echten Daten zu verifizieren, siehe `rmv-monitor collect --debug`):
-stbStop.dTimeS = Soll, stbStop.dTimeR = Prognose (fehlt = keine Echtzeit), stbStop.dCncl = Ausfall,
-prodL[].name = Linie, opL[].name = Betreiber, jnyL[].jid = Fahrt-ID, dirTxt = Ziel, locL[locX] = Abfahrtsort.
+Feldzuordnung, am 16.12.2026 mit einer echten Antwort geprüft (tests/daten/stationboard_echt.json):
+stbStop.dTimeS = Soll, stbStop.dTimeR = Prognose (fehlt = keine Echtzeit; die App zeigt dann auch
+keine, selbst wenn dProgType = PROGNOSED), stbStop.dCncl = Ausfall, prodL[].name = Linie (so von RMV
+geliefert, z. B. „Bus 11“, „BusGI-21“, „RB41“), prodL[].oprX -> opL[].name = Betreiber,
+jnyL[].jid = Fahrt-ID (Ringlinien: dieselbe jid mehrfach je Haltestelle), dirTxt = Ziel,
+locL[stbStop.locX] = Abfahrtsort (die Tafel enthält auch Nachbarhaltestellen).
 """
 
 from __future__ import annotations

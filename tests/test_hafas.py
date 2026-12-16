@@ -2,7 +2,7 @@ import json
 from datetime import date, datetime
 
 from rmv_monitor.hafas import find_station_boards, parse_hafas_time, parse_payloads
-from rmv_monitor.models import dedupe
+from rmv_monitor.models import Departure, dedupe
 from tests.helpers import DATA_DIR, TZ, assert_snapshot, departure_dict
 
 
@@ -57,3 +57,47 @@ def test_dedupe_prefers_realtime() -> None:
     p = _payload()
     deps = parse_payloads([p, p], "936433", TZ)
     assert len(dedupe(deps)) == len(deps) // 2
+
+
+# Echte Antwort der RMV-Auskunft, Gießen Bahnhof, 16.12.2026 14:07 (collect --debug auf dem Server).
+# Nur die StationBoard-Antwort; die Kartendaten derselben Messung sind weggelassen.
+def _real() -> list[Departure]:
+    payload = json.loads((DATA_DIR / "stationboard_echt.json").read_text(encoding="utf-8"))
+    return parse_payloads([payload], "3011016", TZ)
+
+
+def test_real_stationboard_snapshot() -> None:
+    assert_snapshot("hafas_stationboard_echt", [departure_dict(d) for d in _real()])
+
+
+def test_real_stationboard_counts() -> None:
+    """Gegenrechnung mit dem Serverprotokoll: 41 Abfahrten, 30 mit Echtzeit, 1 Ausfall."""
+    deps = _real()
+    assert len(deps) == 41
+    assert sum(d.realtime is not None for d in deps) == 30
+    assert [(d.line, d.planned.strftime("%H:%M")) for d in deps if d.cancelled] == [("RB41", "14:24")]
+    # Ringlinie Bus 11 (Wetzlar -> Gießen -> Wetzlar): dieselbe Fahrt (jid) hält zweimal an der
+    # Friedrichstraße, 14:06 und 14:27. Beide Abfahrten zählen; der Schlüssel enthält die Sollzeit.
+    assert len({d.trip_id for d in deps}) == 40
+    assert len({d.dedup_key for d in deps}) == 41
+    assert len(dedupe(deps)) == 41
+    assert {d.from_stop for d in deps} == {
+        "Gießen Bahnhof",
+        "Gießen Friedrichstraße",
+        "Gießen Parkhaus Lahnstraße",
+    }
+    assert len({d.operator for d in deps}) == 9 and "" not in {d.operator for d in deps}
+
+
+def test_real_stationboard_fields() -> None:
+    by_key = {(d.line, d.planned.strftime("%H:%M"), d.direction): d for d in _real()}
+    bus378 = by_key[("Bus 378", "14:11", "Gießen Bahnhof")]
+    assert bus378.delay_min == 12 and bus378.from_stop == "Gießen Parkhaus Lahnstraße"
+    assert bus378.operator == "WEFRA-Bus GbR"
+    rb41 = by_key[("RB41", "14:24", "Frankfurt (Main) Hauptbahnhof")]
+    assert rb41.cancelled and rb41.realtime is None
+    assert rb41.operator == "Hessische Landesbahn GmbH"
+    # dProgType PROGNOSED, aber ohne dTimeR: Die App zeigt keine Prognose -> zählt als ohne Echtzeit
+    rb42 = by_key[("RB42", "14:24", "Frankfurt (Main) Hauptbahnhof")]
+    assert rb42.realtime is None and not rb42.cancelled
+    assert by_key[("Bus 11", "14:06", "Gießen Johanneskirche")].delay_min == 4

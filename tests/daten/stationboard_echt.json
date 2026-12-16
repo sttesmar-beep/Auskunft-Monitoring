@@ -1,0 +1,6278 @@
+{
+ "graph": {
+  "id": "standard",
+  "index": 0
+ },
+ "subGraph": {
+  "id": "global",
+  "index": 0
+ },
+ "svcResL": [
+  {
+   "meth": "StationBoard",
+   "res": {
+    "common": {
+     "gTagL": [
+      "4",
+      "line",
+      "12",
+      "16"
+     ],
+     "himL": [
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261208",
+         "fTime": "103300",
+         "name": "TIMETABLE",
+         "tDate": "20270430",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": "",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20270430",
+       "eTime": "235900",
+       "fLocX": 1,
+       "head": "Gießen: Bus 11 - Umleitung und Haltestellen entfallen",
+       "hid": "2165322",
+       "icoX": 7,
+       "lModDate": "20261208",
+       "lModTime": "103416",
+       "lead": "Gießen: Bus 11 - Umleitung und Haltestellen entfallen",
+       "prio": 99,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20261105",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 1,
+       "text": "<b>Haltestellen:</b><ul><li>\"Röntgenstraße Riegelpfad\" und \"Uni Hauptgebäude\" entfallen.</li><li>\"Friedrichstraße\" wird in die Frankfurter Straße verlegt</li><li>\"Liebigstraße\" und \"Johanneskirche\" wird zusätzlich bedient</li></ul><b>Grund:</b><ul><li>Bauarbeiten in der Ludwigstraße</li></ul><br>05.11.2026 04:00 bis 30.04.2027 23:59"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        2,
+        0,
+        3,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261201",
+         "fTime": "053400",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": "- vsl. Anfang Juni 2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 3,
+       "head": "Busse X38 - Umleitung, Verspätung, Haltestellen entfallen",
+       "hid": "2163297",
+       "icoX": 7,
+       "lModDate": "20261201",
+       "lModTime": "053442",
+       "lead": "Busse X38 - Umleitung, Verspätung, Haltestellen entfallen",
+       "prio": 100,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20260713",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 4,
+       "text": "<b>Haltestelle:</b><br><ul><li> \"Gladenbach Busbahnhof\" entfällt, Ersatzhaltestelle in der Ferdinand-Köhler-Straße<br></li></ul><b>Weitere Hinweise:</b><br><ul><li> Durch die zeitaufwändige Anfahrt der Ersatzhaltestelle in Gladenbach kommt es teilweise im Vor- und Nachlauf zu leichten Verschiebungen der Abfahrtszeit</li></ul><b>Grund:</b><br><ul><li> Bauarbeiten Gladenbach</li></ul><br>Gültig bis - vsl. Anfang Juni 2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261102",
+         "fTime": "094200",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": "- bis 30.04.2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 7,
+       "head": "Gießen: Busse 378, 379 - Haltestellen entfallen",
+       "hid": "2165233",
+       "icoX": 7,
+       "lModDate": "20261102",
+       "lModTime": "094400",
+       "lead": "Gießen: Busse 378, 379 - Haltestellen entfallen",
+       "prio": 99,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20261105",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 2,
+       "text": "<b>Die Busse fahren nach einem Baustellenfahrplan.<br>Haltestellen:</b><ul><li>\"Leihgesterner Weg\" und \"Uni Hauptgebäude\" entfallen, alternativ \"Liebigschule\" nutzen.</li></ul><b>Grund:</b><ul><li>Bauarbeiten in der Ludwigstraße</li></ul><br><a href=\"https://www.rmv.de/auskunft/hd/1793609040602_378_RMV_Baustellenfahrplan_378_ab_05_11_26_bis_12_12_26.pdf\" target=\"_blank\" rel=\"noopener\">Bus 378: Baustellenfahrplan ab 05.11.</a><br><a href=\"https://www.rmv.de/auskunft/hd/1793609040621_379_RMV_Baustellenfahrplan_379_ab_05_11_26_bis_12_12_26.pdf\" target=\"_blank\" rel=\"noopener\">Bus 379: Baustellenfahrplan ab 05.11.</a><br>Gültig bis - bis 30.04.2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261201",
+         "fTime": "054300",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": " - vsl. März 2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 11,
+       "head": "Gießen: Busse 1, 17 - Umleitung und Haltestellenänderungen ab dem 23.03.",
+       "hid": "2161259",
+       "icoX": 7,
+       "lModDate": "20261201",
+       "lModTime": "054325",
+       "lead": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient.",
+       "prio": 100,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20260323",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 10,
+       "text": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient. <br>Grund dafür sind Straßensanierungen in der Rödgener Straße.<br>Gültig bis  - vsl. März 2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261120",
+         "fTime": "174500",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": "- bis auf Weiteres",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 2,
+       "head": "Staufenberg: Busse 371, 52 - Umleitungen, Haltestellen entfallen",
+       "hid": "2165645",
+       "icoX": 7,
+       "lModDate": "20261120",
+       "lModTime": "175715",
+       "lead": "Staufenberg: Busse 371, 52 - Umleitungen, Haltestellen entfallen",
+       "prio": 100,
+       "prod": 192,
+       "sDaily": "000000",
+       "sDate": "20261123",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 14,
+       "text": "<b>Haltestellen:</b><br><ul><li>Bus 371 - \"Mainzlar Traiser Straße\" entfällt bei Fahrten aus beziehungsweise in Richtung Treis und Daubringen, alternativ kann \"Mainzlar Zum Wingertsbaum\" genutzt werden, Fahrten über die Grundschule Staufenberg bedienen \"Mainzlar Traiser Straße\" weiterhin regulär</li></ul><ul><li>Busse 371, 52 - \"Daubringen Lumdabrücke\" entfällt, Ersatzhaltestellen werden in der Gießener Straße in beiden Fahrtrichtungen eingerichtet</li></ul><b>Weitere Hinweise:</b><ul><li>es kommt zu Verspätungen von circa 5 bis 10 Minuten</li></ul><ul><li>Informationen zu den betroffenen Fahrten in Mainzlar sind den Aushängen an den Haltestellen zu entnehmen</li></ul><b>Grund:</b><br><ul><li>Bauarbeiten</li></ul><br>Gültig bis - bis auf Weiteres"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261201",
+         "fTime": "054300",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": " - vsl. März 2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 16,
+       "head": "Gießen: Busse 1, 17 - Umleitung und Haltestellenänderungen ab dem 23.03.",
+       "hid": "2161259",
+       "icoX": 7,
+       "lModDate": "20261201",
+       "lModTime": "054325",
+       "lead": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient.",
+       "prio": 100,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20260323",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 11,
+       "text": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient. <br>Grund dafür sind Straßensanierungen in der Rödgener Straße.<br>Gültig bis  - vsl. März 2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261102",
+         "fTime": "094200",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": "- bis 30.04.2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 2,
+       "head": "Gießen: Busse 378, 379 - Haltestellen entfallen",
+       "hid": "2165233",
+       "icoX": 7,
+       "lModDate": "20261102",
+       "lModTime": "094400",
+       "lead": "Gießen: Busse 378, 379 - Haltestellen entfallen",
+       "prio": 99,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20261105",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 2,
+       "text": "<b>Die Busse fahren nach einem Baustellenfahrplan.<br>Haltestellen:</b><ul><li>\"Leihgesterner Weg\" und \"Uni Hauptgebäude\" entfallen, alternativ \"Liebigschule\" nutzen.</li></ul><b>Grund:</b><ul><li>Bauarbeiten in der Ludwigstraße</li></ul><br><a href=\"https://www.rmv.de/auskunft/hd/1793609040602_378_RMV_Baustellenfahrplan_378_ab_05_11_26_bis_12_12_26.pdf\" target=\"_blank\" rel=\"noopener\">Bus 378: Baustellenfahrplan ab 05.11.</a><br><a href=\"https://www.rmv.de/auskunft/hd/1793609040621_379_RMV_Baustellenfahrplan_379_ab_05_11_26_bis_12_12_26.pdf\" target=\"_blank\" rel=\"noopener\">Bus 379: Baustellenfahrplan ab 05.11.</a><br>Gültig bis - bis 30.04.2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261201",
+         "fTime": "054300",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": " - vsl. März 2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 23,
+       "head": "Gießen: Busse 1, 17 - Umleitung und Haltestellenänderungen ab dem 23.03.",
+       "hid": "2161259",
+       "icoX": 7,
+       "lModDate": "20261201",
+       "lModTime": "054325",
+       "lead": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient.",
+       "prio": 100,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20260323",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 16,
+       "text": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient. <br>Grund dafür sind Straßensanierungen in der Rödgener Straße.<br>Gültig bis  - vsl. März 2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261201",
+         "fTime": "054300",
+         "name": "TIMETABLE",
+         "tDate": "20261231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": " - vsl. März 2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20261231",
+       "eTime": "235900",
+       "fLocX": 16,
+       "head": "Gießen: Busse 1, 17 - Umleitung und Haltestellenänderungen ab dem 23.03.",
+       "hid": "2161259",
+       "icoX": 7,
+       "lModDate": "20261201",
+       "lModTime": "054325",
+       "lead": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient.",
+       "prio": 100,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20260323",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 23,
+       "text": "Die Haltestellen \"Rudolf-Diesel-Straße\", \"Sophie-Scholl-Schule\", \"Stolzenmorgen\" und \"Colemanstraße\" entfallen. Ersatzhaltestellen sind in der Zeppelinstraße und in der Straße Stolzenmorgen eingerichtet. Die Haltestelle \"Gefahrenabwehrzentrum\" wird zusätzlich bedient. <br>Grund dafür sind Straßensanierungen in der Rödgener Straße.<br>Gültig bis  - vsl. März 2027"
+      },
+      {
+       "catRefL": [
+        0
+       ],
+       "gTagXL": [
+        0,
+        1
+       ],
+       "pubChL": [
+        {
+         "fDate": "20261209",
+         "fTime": "070600",
+         "name": "TIMETABLE",
+         "tDate": "20271231",
+         "tTime": "235900"
+        }
+       ],
+       "act": true,
+       "altEnd": "- vsl. Dezember 2027",
+       "comp": "RMVU",
+       "eDaily": "235900",
+       "eDate": "20271231",
+       "eTime": "235900",
+       "fLocX": 28,
+       "head": "Gießen: Bus 310 - Umleitung und Haltestelle entfällt",
+       "hid": "2164710",
+       "icoX": 7,
+       "lModDate": "20261209",
+       "lModTime": "070644",
+       "lead": "Gießen: Bus 310 - Umleitung und Haltestelle entfällt",
+       "prio": 100,
+       "prod": 64,
+       "sDaily": "000000",
+       "sDate": "20261005",
+       "sTime": "040000",
+       "src": 99,
+       "tLocX": 27,
+       "text": "<b>Haltestellen:</b><br><ul><li> \"Bachweg\" in Gießen entfällt</li><li> \"Bernhardtstraße\" in Kleinlinden wird zusätzlich bedient</li></ul><b>Grund:</b><br><ul><li> Erneuerung der Bahnbrücke in der Lahnstraße</li></ul><br>Gültig bis - vsl. Dezember 2027"
+      }
+     ],
+     "himMsgCatL": [
+      {
+       "id": 1,
+       "name": "Baumaßnahme"
+      }
+     ],
+     "icoL": [
+      {
+       "bg": {
+        "b": 0,
+        "g": 0,
+        "r": 0
+       },
+       "fg": {
+        "b": 255,
+        "g": 255,
+        "r": 255
+       },
+       "res": "PROD_ICE"
+      },
+      {
+       "bg": {
+        "b": 0,
+        "g": 0,
+        "r": 0
+       },
+       "fg": {
+        "b": 255,
+        "g": 255,
+        "r": 255
+       },
+       "res": "PROD_REG"
+      },
+      {
+       "bg": {
+        "b": 128,
+        "g": 22,
+        "r": 167
+       },
+       "fg": {
+        "b": 255,
+        "g": 255,
+        "r": 255
+       },
+       "res": "PROD_BUS"
+      },
+      {
+       "bg": {
+        "b": 0,
+        "g": 135,
+        "r": 189
+       },
+       "bgDM": {
+        "b": 0,
+        "g": 135,
+        "r": 189
+       },
+       "fg": {
+        "b": 255,
+        "g": 255,
+        "r": 255
+       },
+       "res": "PROD_AST"
+      },
+      {
+       "res": "ic_station_plan"
+      },
+      {
+       "res": "WZ",
+       "txt": "Wetzlarer Verkehrsbetriebe und Reisebüro GmbH"
+      },
+      {
+       "res": "rt_cnf"
+      },
+      {
+       "res": "him_gen_constr"
+      },
+      {
+       "res": "VLD",
+       "txt": "Verkehrsgesellschaft Lahn-Dill-Weil mbH (LDK)"
+      },
+      {
+       "res": "rt_platform"
+      },
+      {
+       "res": "attr_info"
+      },
+      {
+       "res": "MIT",
+       "txt": "MIT.BUS"
+      },
+      {
+       "res": "ALV",
+       "txt": "ALV Vogelsberg"
+      },
+      {
+       "res": "VGO",
+       "txt": "VGO Gießen"
+      },
+      {
+       "res": "WEF",
+       "txt": "WEFRA-Bus GbR"
+      },
+      {
+       "res": "HLB",
+       "txt": "Hessische Landesbahn GmbH"
+      },
+      {
+       "res": "VGG",
+       "txt": "Verkehrsgesellschaft Gießen mbH"
+      },
+      {
+       "res": "ERL",
+       "txt": "Erletz"
+      },
+      {
+       "res": "rt_scancel"
+      },
+      {
+       "res": "rt_cancel"
+      }
+     ],
+     "lDrawStyleL": [
+      {
+       "bg": {
+        "b": 128,
+        "g": 22,
+        "r": 167
+       },
+       "sIcoX": 2,
+       "type": "SOLID"
+      },
+      {
+       "bg": {
+        "b": 128,
+        "g": 22,
+        "r": 167
+       },
+       "type": "SOLID"
+      },
+      {
+       "bg": {
+        "b": 0,
+        "g": 0,
+        "r": 0
+       },
+       "sIcoX": 1,
+       "type": "SOLID"
+      },
+      {
+       "bg": {
+        "b": 0,
+        "g": 0,
+        "r": 0
+       },
+       "type": "SOLID"
+      }
+     ],
+     "locL": [
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8665520,
+        "y": 50578220
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:19167",
+         "type": "A"
+        }
+       ],
+       "pRefL": [
+        16,
+        18,
+        21,
+        47,
+        22,
+        31,
+        48,
+        49,
+        43,
+        44
+       ],
+       "chgTime": "000500",
+       "extId": "3019167",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Friedrichstraße@X=8665520@Y=50578220@U=80@L=3019167@",
+       "name": "Gießen Friedrichstraße",
+       "pCls": 576,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8502321,
+        "y": 50564988
+       },
+       "globalIdL": [
+        {
+         "id": "de:06532:19851",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019851",
+       "icoX": 2,
+       "lid": "A=1@O=Wetzlar Bahnhof/ZOB@X=8502321@Y=50564988@U=80@L=3019851@",
+       "name": "Wetzlar Bahnhof/ZOB",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8663803,
+        "y": 50579892
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:11016",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 0,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        },
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 1,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "pRefL": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45
+       ],
+       "chgTime": "000500",
+       "extId": "3011016",
+       "icoX": 0,
+       "lid": "A=1@O=Gießen Bahnhof@X=8663803@Y=50579892@U=80@L=3011016@",
+       "name": "Gießen Bahnhof",
+       "pCls": 709,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8661574,
+        "y": 50581160
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14723",
+         "type": "A"
+        }
+       ],
+       "pRefL": [
+        53,
+        31,
+        32,
+        54
+       ],
+       "chgTime": "000500",
+       "extId": "3014723",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Parkhaus Lahnstraße@X=8661574@Y=50581160@U=80@L=3014723@",
+       "name": "Gießen Parkhaus Lahnstraße",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8519077,
+        "y": 50914911
+       },
+       "globalIdL": [
+        {
+         "id": "de:06534:10281",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 4,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3010281",
+       "icoX": 1,
+       "lid": "A=1@O=Biedenkopf Wissenscampus@X=8519077@Y=50914911@U=80@L=3010281@",
+       "name": "Biedenkopf Wissenscampus",
+       "pCls": 708,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8904876,
+        "y": 50558264
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:28672",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3028672",
+       "icoX": 2,
+       "lid": "A=1@O=Reiskirchen-Ettingshausen Am Bahnhof@X=8904732@Y=50558264@U=80@L=3028672@",
+       "name": "Reiskirchen-Ettingshausen Am Bahnhof",
+       "pCls": 576,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8798192,
+        "y": 50555217
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:19227",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019227",
+       "icoX": 2,
+       "lid": "A=1@O=Fernwald-Albach Sonnenstraße@X=8798192@Y=50555217@U=80@L=3019227@",
+       "name": "Fernwald-Albach Sonnenstraße",
+       "pCls": 576,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8676577,
+        "y": 50596720
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14552",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014552",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Landgraf-Ludwigs-Gymnasium@X=8676577@Y=50596720@U=80@L=3014552@",
+       "name": "Gießen Landgraf-Ludwigs-Gymnasium",
+       "pCls": 192,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8528839,
+        "y": 50675169
+       },
+       "globalIdL": [
+        {
+         "id": "de:06532:19256",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019256",
+       "icoX": 2,
+       "lid": "A=1@O=Hohenahr-Erda Alte Zigarrenfabrik@X=8528839@Y=50675169@U=80@L=3019256@",
+       "name": "Hohenahr-Erda Alte Zigarrenfabrik",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8774011,
+        "y": 50819266
+       },
+       "globalIdL": [
+        {
+         "id": "de:06534:10011",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 5,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3010011",
+       "icoX": 0,
+       "lid": "A=1@O=Marburg Hauptbahnhof@X=8774011@Y=50819266@U=80@L=3010011@",
+       "name": "Marburg Hauptbahnhof",
+       "pCls": 709,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8647452,
+        "y": 50555136
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:19071",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019071",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen-Kleinlinden Waldweide@X=8647452@Y=50555136@U=80@L=3019071@",
+       "name": "Gießen-Kleinlinden Waldweide",
+       "pCls": 576,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8751044,
+        "y": 50601026
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14532",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014532",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen-Rödgen Bürgerhaus@X=8751044@Y=50601026@U=80@L=3014532@",
+       "name": "Gießen-Rödgen Bürgerhaus",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8892507,
+        "y": 50478134
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:11141",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3011141",
+       "icoX": 1,
+       "lid": "A=1@O=Hungen Bahnhof@X=8892507@Y=50478134@U=80@L=3011141@",
+       "name": "Hungen Bahnhof",
+       "pCls": 68,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8726827,
+        "y": 50458196
+       },
+       "globalIdL": [
+        {
+         "id": "de:06440:19416",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019416",
+       "icoX": 2,
+       "lid": "A=1@O=Münzenberg-Gambach Bahnhofstraße@X=8726827@Y=50458196@U=80@L=3019416@",
+       "name": "Münzenberg-Gambach Bahnhofstraße",
+       "pCls": 192,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8863265,
+        "y": 50674971
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:19299",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019299",
+       "icoX": 2,
+       "lid": "A=1@O=Rabenau-Londorf Burggarten@X=8863265@Y=50674971@U=80@L=3019299@",
+       "name": "Rabenau-Londorf Burggarten",
+       "pCls": 192,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8713774,
+        "y": 50609197
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:20842",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3020842",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen-Wieseck Greizer Straße@X=8713774@Y=50609197@U=80@L=3020842@",
+       "name": "Gießen-Wieseck Greizer Straße",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8613778,
+        "y": 50530568
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14694",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014694",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen-Lützellinden Rechtenbacher Hohl@X=8613778@Y=50530550@U=80@L=3014694@",
+       "name": "Gießen-Lützellinden Rechtenbacher Hohl",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 9029242,
+        "y": 50617314
+       },
+       "globalIdL": [
+        {
+         "id": "de:06535:11210",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 11,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3011210",
+       "icoX": 1,
+       "lid": "A=1@O=Mücke-Flensungen Mücke Bahnhof@X=9029242@Y=50617314@U=80@L=3011210@",
+       "name": "Mücke-Flensungen Mücke Bahnhof",
+       "pCls": 580,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8697675,
+        "y": 50575290
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14594",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014594",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Philosophikum@X=8697675@Y=50575290@U=80@L=3014594@",
+       "name": "Gießen Philosophikum",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8705954,
+        "y": 50581492
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14538",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014538",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Eichendorffring@X=8705954@Y=50581492@U=80@L=3014538@",
+       "name": "Gießen Eichendorffring",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8700839,
+        "y": 50612703
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:20831",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3020831",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen-Wieseck Burgenring@X=8700938@Y=50612847@U=80@L=3020831@",
+       "name": "Gießen-Wieseck Burgenring",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8062686,
+        "y": 50384323
+       },
+       "globalIdL": [
+        {
+         "id": "de:06533:11025",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 13,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3011025",
+       "icoX": 1,
+       "lid": "A=1@O=Limburg (Lahn) Bahnhof@X=8062686@Y=50384323@U=80@L=3011025@",
+       "name": "Limburg (Lahn) Bahnhof",
+       "pCls": 68,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8663767,
+        "y": 50107158
+       },
+       "globalIdL": [
+        {
+         "id": "de:06412:10",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 15,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        },
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 16,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "chgTime": "000700",
+       "extId": "3000010",
+       "icoX": 0,
+       "lid": "A=1@O=Frankfurt (Main) Hauptbahnhof@X=8663767@Y=50107158@U=80@L=3000010@",
+       "name": "Frankfurt (Main) Hauptbahnhof",
+       "pCls": 127,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8728175,
+        "y": 50594086
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14692",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014692",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Lufthansastraße@X=8728175@Y=50594104@U=80@L=3014692@",
+       "name": "Gießen Lufthansastraße",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8612259,
+        "y": 50589735
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:14568",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3014568",
+       "icoX": 2,
+       "lid": "A=1@O=Heuchelheim-Kinzenbach Kirche@X=8612259@Y=50589735@U=80@L=3014568@",
+       "name": "Heuchelheim-Kinzenbach Kirche",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 9126964,
+        "y": 50504176
+       },
+       "globalIdL": [
+        {
+         "id": "de:06535:19114",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019114",
+       "icoX": 2,
+       "lid": "A=1@O=Schotten Vulkaneum@X=9126964@Y=50504176@U=80@L=3019114@",
+       "name": "Schotten Vulkaneum",
+       "pCls": 576,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8924320,
+        "y": 50823689
+       },
+       "globalIdL": [
+        {
+         "id": "de:06534:11077",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3011077",
+       "icoX": 1,
+       "lid": "A=1@O=Kirchhain Bahnhof@X=8924320@Y=50823689@U=80@L=3011077@",
+       "name": "Kirchhain Bahnhof",
+       "pCls": 708,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8586020,
+        "y": 50517561
+       },
+       "globalIdL": [
+        {
+         "id": "de:06532:21965",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3021965",
+       "icoX": 2,
+       "lid": "A=1@O=Hüttenberg-Rechtenbach Hochelheimer Straße@X=8586020@Y=50517561@U=80@L=3021965@",
+       "name": "Hüttenberg-Rechtenbach Hochelheimer Straße",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8668181,
+        "y": 50586095
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:19983",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3019983",
+       "icoX": 2,
+       "lid": "A=1@O=Gießen Mühlstraße@X=8668181@Y=50586095@U=80@L=3019983@",
+       "name": "Gießen Mühlstraße",
+       "pCls": 64,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8016283,
+        "y": 50875556
+       },
+       "globalIdL": [
+        {
+         "id": "de:05970:10097",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3011341",
+       "icoX": 1,
+       "lid": "A=1@O=Siegen Hauptbahnhof@X=8016185@Y=50875691@U=80@L=3011341@",
+       "name": "Siegen Hauptbahnhof",
+       "pCls": 68,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8857782,
+        "y": 50592693
+       },
+       "globalIdL": [
+        {
+         "id": "de:06531:21759",
+         "type": "A"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3021759",
+       "icoX": 2,
+       "lid": "A=1@O=Reiskirchen-Lindenstruth Wieseckhalle@X=8857782@Y=50592702@U=80@L=3021759@",
+       "name": "Reiskirchen-Lindenstruth Wieseckhalle",
+       "pCls": 576,
+       "state": "F",
+       "type": "S"
+      },
+      {
+       "countryCodeL": [
+        "de"
+       ],
+       "crd": {
+        "floor": 0,
+        "x": 8999847,
+        "y": 50411228
+       },
+       "globalIdL": [
+        {
+         "id": "de:06440:11145",
+         "type": "A"
+        }
+       ],
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "remX": 18,
+         "sort": 818413568,
+         "sty": "I",
+         "type": "REM"
+        }
+       ],
+       "chgTime": "000500",
+       "extId": "3011145",
+       "icoX": 1,
+       "lid": "A=1@O=Nidda Bahnhof@X=8999847@Y=50411228@U=80@L=3011145@",
+       "name": "Nidda Bahnhof",
+       "pCls": 580,
+       "state": "F",
+       "type": "S"
+      }
+     ],
+     "opL": [
+      {
+       "icoX": 5,
+       "id": "110",
+       "matchId": "Wetzlarer Verkehrsbetriebe und Reisebüro GmbH",
+       "name": "Wetzlarer Verkehrsbetriebe und Reisebüro GmbH"
+      },
+      {
+       "icoX": 8,
+       "id": "931",
+       "matchId": "Verkehrsgesellschaft Lahn-Dill-Weil mbH (LDK)",
+       "name": "Verkehrsgesellschaft Lahn-Dill-Weil mbH (LDK)"
+      },
+      {
+       "icoX": 11,
+       "id": "4206",
+       "matchId": "MIT.BUS",
+       "name": "MIT.BUS"
+      },
+      {
+       "icoX": 12,
+       "id": "452",
+       "matchId": "ALV Vogelsberg",
+       "name": "ALV Vogelsberg"
+      },
+      {
+       "icoX": 13,
+       "id": "106",
+       "matchId": "VGO Gießen",
+       "name": "VGO Gießen"
+      },
+      {
+       "icoX": 14,
+       "id": "911",
+       "matchId": "WEFRA-Bus GbR",
+       "name": "WEFRA-Bus GbR"
+      },
+      {
+       "icoX": 15,
+       "id": "651",
+       "matchId": "Hessische Landesbahn GmbH",
+       "name": "Hessische Landesbahn GmbH"
+      },
+      {
+       "icoX": 16,
+       "id": "691",
+       "matchId": "Verkehrsgesellschaft Gießen mbH",
+       "name": "Verkehrsgesellschaft Gießen mbH"
+      },
+      {
+       "icoX": 17,
+       "id": "607",
+       "matchId": "Erletz",
+       "name": "Erletz"
+      }
+     ],
+     "prodL": [
+      {
+       "prodCtx": {
+        "catCode": "0",
+        "catIn": "ICE",
+        "catOut": "ICE     ",
+        "catOutL": "ICE",
+        "catOutS": "ICE",
+        "name": "ICE     "
+       },
+       "cls": 1,
+       "icoX": 0,
+       "name": "ICE"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB37",
+        "lineId": "de:rmv:00004300:",
+        "name": "RB37"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB37",
+       "nameS": "RB37"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB40",
+        "lineId": "de:rmv:00004123:",
+        "name": "RB40"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB40",
+       "nameS": "RB40"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB41",
+        "lineId": "de:rmv:00004124:003",
+        "name": "RB41"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB41",
+       "nameS": "RB41"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB42",
+        "lineId": "de:rmv:00004383:",
+        "name": "RB42"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB42",
+       "nameS": "RB42"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "5RB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "5RB",
+        "line": "RB45",
+        "lineId": "de:rmv:00001253:",
+        "name": "RB45"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB45",
+       "nameS": "RB45"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "REa",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "REa",
+        "line": "RB45",
+        "lineId": "de:rmv:00001253:001",
+        "name": "RB45"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB45",
+       "nameS": "RB45"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "5RB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "5RB",
+        "line": "RB46",
+        "lineId": "de:rmv:00001254:",
+        "name": "RB46"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB46",
+       "nameS": "RB46"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB49",
+        "lineId": "de:rmv:00001325:001",
+        "name": "RB49"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB49",
+       "nameS": "RB49"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "TAE",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "TAE",
+        "line": "RE20",
+        "lineId": "801526_RE20",
+        "name": "RE20"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RE20",
+       "nameS": "RE20"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "5RE",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "5RE",
+        "line": "RE24",
+        "lineId": "de:rmv:00001494:002",
+        "name": "RE24"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RE24",
+       "nameS": "RE24"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "TAE",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "TAE",
+        "line": "RE25",
+        "lineId": "de:rmv:00004119:",
+        "name": "RE25"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RE25",
+       "nameS": "RE25"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "DOE",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "DOE",
+        "line": "RE30",
+        "lineId": "de:rmv:00001298:",
+        "name": "RE30"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RE30",
+       "nameS": "RE30"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "FHB",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "FHB",
+        "line": "RE98",
+        "lineId": "de:nvv:RE98:",
+        "name": "RE98"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RE98",
+       "nameS": "RE98"
+      },
+      {
+       "prodCtx": {
+        "catCode": "2",
+        "catIn": "FHB",
+        "catOut": "RE      ",
+        "catOutL": "RE",
+        "catOutS": "FHB",
+        "line": "RE99",
+        "lineId": "de:rmv:00004132:",
+        "name": "RE99"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RE99",
+       "nameS": "RE99"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "N Venus",
+        "lineId": "de:rmv:00000760:",
+        "name": "BN Venus"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BN Venus",
+       "nameS": "N Venus"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "1",
+        "lineId": "de:rmv:00000741:",
+        "name": "Bus 1"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 1",
+       "nameS": "1"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "2",
+        "lineId": "de:rmv:00000742:",
+        "name": "Bus 2"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 2",
+       "nameS": "2"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "3",
+        "lineId": "de:rmv:00000743:",
+        "name": "Bus 3"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 3",
+       "nameS": "3"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "5",
+        "lineId": "de:rmv:00000744:",
+        "name": "Bus 5"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 5",
+       "nameS": "5"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "7",
+        "lineId": "de:rmv:00000746:",
+        "name": "Bus 7"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 7",
+       "nameS": "7"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "10",
+        "lineId": "de:rmv:00000748:",
+        "name": "Bus 10"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 10",
+       "nameS": "10"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "13",
+        "lineId": "de:rmv:00000750:",
+        "name": "Bus 13"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 13",
+       "nameS": "13"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "15",
+        "lineId": "de:rmv:00001337:",
+        "name": "Bus 15"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 15",
+       "nameS": "15"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "18",
+        "lineId": "de:rmv:00004138:",
+        "name": "Bus 18"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 18",
+       "nameS": "18"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "24",
+        "lineId": "de:rmv:00000751:",
+        "name": "Bus 24"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 24",
+       "nameS": "24"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "37E",
+        "lineId": "de:rmv:00004300:001",
+        "name": "Bus 37E"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 37E",
+       "nameS": "37E"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "371",
+        "lineId": "de:rmv:00000989:",
+        "name": "Bus 371"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 371",
+       "nameS": "371"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "372",
+        "lineId": "de:rmv:00000583:",
+        "name": "Bus 372"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 372",
+       "nameS": "372"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "375",
+        "lineId": "de:rmv:00000586:",
+        "name": "Bus 375"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 375",
+       "nameS": "375"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "377",
+        "lineId": "de:rmv:00000588:",
+        "name": "Bus 377"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 377",
+       "nameS": "377"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "378",
+        "lineId": "de:rmv:00000589:",
+        "name": "Bus 378"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 378",
+       "nameS": "378"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "379",
+        "lineId": "de:rmv:00000590:",
+        "name": "Bus 379"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 379",
+       "nameS": "379"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "801",
+        "lineId": "de:rmv:00000753:",
+        "name": "Bus 801"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 801",
+       "nameS": "801"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "802",
+        "lineId": "de:rmv:00000754:",
+        "name": "Bus 802"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 802",
+       "nameS": "802"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "EV",
+        "lineId": "K4_____EV",
+        "name": "Bus EV"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus EV",
+       "nameS": "EV"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "X34",
+        "lineId": "de:rmv:00004345:",
+        "name": "Bus X34"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus X34",
+       "nameS": "X34"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-21",
+        "lineId": "de:rmv:00001067:001",
+        "name": "BusGI-21"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-21",
+       "nameS": "GI-21"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-22",
+        "lineId": "de:rmv:00001069:001",
+        "name": "BusGI-22"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-22",
+       "nameS": "GI-22"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-41",
+        "lineId": "de:rmv:00001079:",
+        "name": "BusGI-41"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-41",
+       "nameS": "GI-41"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-42",
+        "lineId": "de:rmv:00001080:",
+        "name": "BusGI-42"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-42",
+       "nameS": "GI-42"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "RB46E",
+        "lineId": "de:rmv:00001254:001",
+        "name": "BusRB46E"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusRB46E",
+       "nameS": "RB46E"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "RE30E",
+        "lineId": "de:rmv:00001298:001",
+        "name": "BusRE30E"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusRE30E",
+       "nameS": "RE30E"
+      },
+      {
+       "prodCtx": {
+        "catCode": "9",
+        "catIn": "ALT",
+        "catOut": "ALT     ",
+        "catOutL": "ALT",
+        "catOutS": "ALT",
+        "line": "378",
+        "lineId": "de:rmv:00000990:",
+        "name": "ALT 378"
+       },
+       "cls": 512,
+       "icoX": 3,
+       "name": "ALT 378",
+       "nameS": "378"
+      },
+      {
+       "prodCtx": {
+        "catCode": "9",
+        "catIn": "ALT",
+        "catOut": "ALT     ",
+        "catOutL": "ALT",
+        "catOutS": "ALT",
+        "line": "379",
+        "lineId": "de:rmv:00000991:",
+        "name": "ALT 379"
+       },
+       "cls": 512,
+       "icoX": 3,
+       "name": "ALT 379",
+       "nameS": "379"
+      },
+      {
+       "prodCtx": {
+        "catCode": "9",
+        "catIn": "ALT",
+        "catOut": "ALT     ",
+        "catOutL": "ALT",
+        "catOutS": "ALT",
+        "line": "GI-22",
+        "lineId": "de:rmv:00001069:002",
+        "name": "ALTGI-22"
+       },
+       "cls": 512,
+       "icoX": 3,
+       "name": "ALTGI-22",
+       "nameS": "GI-22"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2165322"
+       ],
+       "prodCtx": {
+        "admin": "WZVBBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "11",
+        "lineId": "de:rmv:00000708:",
+        "matchId": "19",
+        "name": "Bus 11  ",
+        "num": "745"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 11",
+       "nameS": "11",
+       "number": "11",
+       "oprX": 0,
+       "pid": "L::6::Bus::B1313774601::de:rmv:00000708:::*"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "11",
+        "lineId": "de:rmv:00000708:",
+        "name": "Bus 11"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 11",
+       "nameS": "11"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "A",
+        "lineId": "de:rmv:00000756:",
+        "name": "Bus A"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus A",
+       "nameS": "A"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "N Saturn",
+        "lineId": "de:rmv:00000759:",
+        "name": "N Saturn"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "N Saturn",
+       "nameS": "N Saturn"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2163721"
+       ],
+       "prodCtx": {
+        "admin": "VLDSBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "24",
+        "lineId": "de:rmv:00000751:",
+        "matchId": "24475",
+        "name": "Bus 24  ",
+        "num": "4806"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 24",
+       "nameS": "24",
+       "number": "24",
+       "oprX": 1,
+       "pid": "L::6::Bus::B0844158230::de:rmv:00000751:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2166029"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "10",
+        "lineId": "de:rmv:00000748:",
+        "matchId": "100044",
+        "name": "Bus 10  ",
+        "num": "8859"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 10",
+       "nameS": "10",
+       "number": "10",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000748:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2163297"
+       ],
+       "prodCtx": {
+        "admin": "ALV_VB",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "X40",
+        "lineId": "de:rmv:00001458:",
+        "matchId": "105",
+        "name": "Bus X40 ",
+        "num": "1013"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus X40",
+       "nameS": "X40",
+       "number": "X40",
+       "oprX": 3,
+       "pid": "L::6::Bus::B2604190019::de:rmv:00001458:::*"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "310",
+        "lineId": "de:rmv:00001192:",
+        "name": "Bus 310"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 310",
+       "nameS": "310"
+      },
+      {
+       "prodCtx": {
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "X40",
+        "lineId": "de:rmv:00001458:",
+        "name": "Bus X40"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus X40",
+       "nameS": "X40"
+      },
+      {
+       "prodCtx": {
+        "admin": "GIBUS_",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-21",
+        "lineId": "de:rmv:00001067:001",
+        "matchId": "112",
+        "name": "BusGI-21",
+        "num": "1154"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-21",
+       "nameS": "GI-21",
+       "number": "GI-21",
+       "oprX": 4,
+       "pid": "L::6::Bus::B1822527491::de:rmv:00001067:001::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "GIBUS_",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-22",
+        "lineId": "de:rmv:00001069:001",
+        "matchId": "113",
+        "name": "BusGI-22",
+        "num": "1278"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-22",
+       "nameS": "GI-22",
+       "number": "GI-22",
+       "oprX": 4,
+       "pid": "L::6::Bus::B1822527491::de:rmv:00001069:001::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2165233"
+       ],
+       "prodCtx": {
+        "admin": "WEFRAB",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "378",
+        "lineId": "de:rmv:00000589:",
+        "matchId": "704",
+        "name": "Bus 378 ",
+        "num": "881"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 378",
+       "nameS": "378",
+       "number": "378",
+       "oprX": 5,
+       "pid": "L::6::Bus::B3398122986::de:rmv:00000589:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "GIBUS_",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-42",
+        "lineId": "de:rmv:00001080:",
+        "matchId": "711",
+        "name": "BusGI-42",
+        "num": "1550"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-42",
+       "nameS": "GI-42",
+       "number": "GI-42",
+       "oprX": 4,
+       "pid": "L::6::Bus::B1822527491::de:rmv:00001080:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB41",
+        "lineId": "de:rmv:00004124:003",
+        "matchId": "24760",
+        "name": "    RB41",
+        "num": "2999"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB41",
+       "nameS": "RB41",
+       "number": "RB41",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00004124:003::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2161259"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "1",
+        "lineId": "de:rmv:00000741:",
+        "matchId": "10082",
+        "name": "Bus 1   ",
+        "num": "8359"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 1",
+       "nameS": "1",
+       "number": "1",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000741:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4____",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "RB46E",
+        "lineId": "de:rmv:00001254:001",
+        "matchId": "60272",
+        "name": "BusRB46E",
+        "num": "223"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusRB46E",
+       "nameS": "RB46E",
+       "number": "RB46E",
+       "oprX": 6,
+       "pid": "L::6::Bus::B3433742538::de:rmv:00001254:001::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2163721"
+       ],
+       "prodCtx": {
+        "admin": "VLDSBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "24",
+        "lineId": "de:rmv:00000751:",
+        "matchId": "24477",
+        "name": "Bus 24  ",
+        "num": "4884"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 24",
+       "nameS": "24",
+       "number": "24",
+       "oprX": 1,
+       "pid": "L::6::Bus::B0844158230::de:rmv:00000751:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2163721"
+       ],
+       "prodCtx": {
+        "admin": "VGGRBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "377",
+        "lineId": "de:rmv:00000588:",
+        "matchId": "113",
+        "name": "Bus 377 ",
+        "num": "351"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 377",
+       "nameS": "377",
+       "number": "377",
+       "oprX": 7,
+       "pid": "L::6::Bus::B0239216797::de:rmv:00000588:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2162655",
+        "HIM_FREETEXT_2164040",
+        "HIM_FREETEXT_2165645"
+       ],
+       "prodCtx": {
+        "admin": "ERLBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "371",
+        "lineId": "de:rmv:00000989:",
+        "matchId": "73",
+        "name": "Bus 371 ",
+        "num": "228"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 371",
+       "nameS": "371",
+       "number": "371",
+       "oprX": 8,
+       "pid": "L::6::Bus::B2838162547::de:rmv:00000989:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "5",
+        "lineId": "de:rmv:00000744:",
+        "matchId": "50081",
+        "name": "Bus 5   ",
+        "num": "11040"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 5",
+       "nameS": "5",
+       "number": "5",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000744:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2161259"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "1",
+        "lineId": "de:rmv:00000741:",
+        "matchId": "10085",
+        "name": "Bus 1   ",
+        "num": "8752"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 1",
+       "nameS": "1",
+       "number": "1",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000741:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2165233"
+       ],
+       "prodCtx": {
+        "admin": "WEFRAB",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "379",
+        "lineId": "de:rmv:00000590:",
+        "matchId": "111",
+        "name": "Bus 379 ",
+        "num": "929"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 379",
+       "nameS": "379",
+       "number": "379",
+       "oprX": 5,
+       "pid": "L::6::Bus::B3398122986::de:rmv:00000590:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "5RB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "5RB",
+        "line": "RB45",
+        "lineId": "de:rmv:00001253:",
+        "matchId": "29387",
+        "name": "    RB45",
+        "num": "3239"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB45",
+       "nameS": "RB45",
+       "number": "RB45",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00001253:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2166029"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "10",
+        "lineId": "de:rmv:00000748:",
+        "matchId": "100053",
+        "name": "Bus 10  ",
+        "num": "8896"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 10",
+       "nameS": "10",
+       "number": "10",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000748:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "2",
+        "lineId": "de:rmv:00000742:",
+        "matchId": "20092",
+        "name": "Bus 2   ",
+        "num": "10287"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 2",
+       "nameS": "2",
+       "number": "2",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000742:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2166029"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "10",
+        "lineId": "de:rmv:00000748:",
+        "matchId": "100048",
+        "name": "Bus 10  ",
+        "num": "8819"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 10",
+       "nameS": "10",
+       "number": "10",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000748:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "15",
+        "lineId": "de:rmv:00001337:",
+        "matchId": "150037",
+        "name": "Bus 15  ",
+        "num": "9757"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 15",
+       "nameS": "15",
+       "number": "15",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00001337:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "5RB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "5RB",
+        "line": "RB45",
+        "lineId": "de:rmv:00001253:",
+        "matchId": "29422",
+        "name": "    RB45",
+        "num": "3148"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB45",
+       "nameS": "RB45",
+       "number": "RB45",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00001253:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB41",
+        "lineId": "de:rmv:00004124:003",
+        "matchId": "24717",
+        "name": "    RB41",
+        "num": "814"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB41",
+       "nameS": "RB41",
+       "number": "RB41",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00004124:003::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB42",
+        "lineId": "de:rmv:00004383:",
+        "matchId": "24817",
+        "name": "    RB42",
+        "num": "813"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB42",
+       "nameS": "RB42",
+       "number": "RB42",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00004383:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2161259"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "1",
+        "lineId": "de:rmv:00000741:",
+        "matchId": "10084",
+        "name": "Bus 1   ",
+        "num": "8423"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 1",
+       "nameS": "1",
+       "number": "1",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000741:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2165322"
+       ],
+       "prodCtx": {
+        "admin": "WZVBBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "11",
+        "lineId": "de:rmv:00000708:",
+        "matchId": "22",
+        "name": "Bus 11  ",
+        "num": "746"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 11",
+       "nameS": "11",
+       "number": "11",
+       "oprX": 0,
+       "pid": "L::6::Bus::B1313774601::de:rmv:00000708:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2163721"
+       ],
+       "prodCtx": {
+        "admin": "VLDSBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "24",
+        "lineId": "de:rmv:00000751:",
+        "matchId": "24479",
+        "name": "Bus 24  ",
+        "num": "4830"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 24",
+       "nameS": "24",
+       "number": "24",
+       "oprX": 1,
+       "pid": "L::6::Bus::B0844158230::de:rmv:00000751:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "5",
+        "lineId": "de:rmv:00000744:",
+        "matchId": "50083",
+        "name": "Bus 5   ",
+        "num": "11061"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 5",
+       "nameS": "5",
+       "number": "5",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000744:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB37",
+        "lineId": "de:rmv:00004300:",
+        "matchId": "24621",
+        "name": "    RB37",
+        "num": "2940"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB37",
+       "nameS": "RB37",
+       "number": "RB37",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00004300:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2161259"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "1",
+        "lineId": "de:rmv:00000741:",
+        "matchId": "10087",
+        "name": "Bus 1   ",
+        "num": "8662"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 1",
+       "nameS": "1",
+       "number": "1",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000741:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "VGGRBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "X34",
+        "lineId": "de:rmv:00004345:",
+        "matchId": "127",
+        "name": "Bus X34 ",
+        "num": "212"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus X34",
+       "nameS": "X34",
+       "number": "X34",
+       "oprX": 7,
+       "pid": "L::6::Bus::B0239216797::de:rmv:00004345:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2166029"
+       ],
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "10",
+        "lineId": "de:rmv:00000748:",
+        "matchId": "100055",
+        "name": "Bus 10  ",
+        "num": "8929"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 10",
+       "nameS": "10",
+       "number": "10",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000748:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "MITBUS",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "2",
+        "lineId": "de:rmv:00000742:",
+        "matchId": "20096",
+        "name": "Bus 2   ",
+        "num": "10313"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 2",
+       "nameS": "2",
+       "number": "2",
+       "oprX": 2,
+       "pid": "L::6::Bus::B1529467284::de:rmv:00000742:::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2165322"
+       ],
+       "prodCtx": {
+        "admin": "WZVBBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "11",
+        "lineId": "de:rmv:00000708:",
+        "matchId": "20",
+        "name": "Bus 11  ",
+        "num": "777"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 11",
+       "nameS": "11",
+       "number": "11",
+       "oprX": 0,
+       "pid": "L::6::Bus::B1313774601::de:rmv:00000708:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB41",
+        "lineId": "de:rmv:00004124:003",
+        "matchId": "24716",
+        "name": "    RB41",
+        "num": "794"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB41",
+       "nameS": "RB41",
+       "number": "RB41",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00004124:003::*"
+      },
+      {
+       "himIdL": [
+        "HIM_FREETEXT_2163721",
+        "HIM_FREETEXT_2164710"
+       ],
+       "prodCtx": {
+        "admin": "VLDSBU",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "310",
+        "lineId": "de:rmv:00001192:",
+        "matchId": "31032",
+        "name": "Bus 310 ",
+        "num": "4678"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "Bus 310",
+       "nameS": "310",
+       "number": "310",
+       "oprX": 1,
+       "pid": "L::6::Bus::B0844158230::de:rmv:00001192:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "GIBUS_",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-22",
+        "lineId": "de:rmv:00001069:001",
+        "matchId": "114",
+        "name": "BusGI-22",
+        "num": "1277"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-22",
+       "nameS": "GI-22",
+       "number": "GI-22",
+       "oprX": 4,
+       "pid": "L::6::Bus::B1822527491::de:rmv:00001069:001::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4RB__",
+        "catCode": "2",
+        "catIn": "CCB",
+        "catOut": "RB      ",
+        "catOutL": "RB",
+        "catOutS": "CCB",
+        "line": "RB42",
+        "lineId": "de:rmv:00004383:",
+        "matchId": "24816",
+        "name": "    RB42",
+        "num": "436"
+       },
+       "cls": 4,
+       "icoX": 1,
+       "name": "RB42",
+       "nameS": "RB42",
+       "number": "RB42",
+       "oprX": 6,
+       "pid": "L::2::RB::B3433742538::de:rmv:00004383:::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "GIBUS_",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "GI-21",
+        "lineId": "de:rmv:00001067:001",
+        "matchId": "113",
+        "name": "BusGI-21",
+        "num": "1166"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusGI-21",
+       "nameS": "GI-21",
+       "number": "GI-21",
+       "oprX": 4,
+       "pid": "L::6::Bus::B1822527491::de:rmv:00001067:001::*"
+      },
+      {
+       "prodCtx": {
+        "admin": "K4____",
+        "catCode": "6",
+        "catIn": "1aE",
+        "catOut": "Bus     ",
+        "catOutL": "Niederflurbus",
+        "catOutS": "1aE",
+        "line": "RB46E",
+        "lineId": "de:rmv:00001254:001",
+        "matchId": "46631",
+        "name": "BusRB46E",
+        "num": "259"
+       },
+       "cls": 64,
+       "icoX": 2,
+       "name": "BusRB46E",
+       "nameS": "RB46E",
+       "number": "RB46E",
+       "oprX": 6,
+       "pid": "L::6::Bus::B3433742538::de:rmv:00001254:001::*"
+      }
+     ],
+     "remL": [
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Giessen.pdf\" target=\"_blank\">Stationsplan Gießen Bahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "loc.attr.msg.UMGEBUNGSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/lno/vgo/Lageplaene/Bahnhof_Gie%C3%9Fen_Bussteige_A4_web.pdf\" target=\"_blank\">Umgebungsplan Gießen Bahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "text.realtime.stop.dep.platformChange",
+       "icoX": 9,
+       "txtN": "Abfahrt heute von Steig N005",
+       "type": "R"
+      },
+      {
+       "code": "X2",
+       "icoX": 10,
+       "prio": 350,
+       "txtN": "Fahrt verkehrt als Expressbus X24 zwischen Wetzlar und Gießen",
+       "type": "A"
+      },
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Biedenkopf-Wissenscampus.pdf\" target=\"_blank\">Stationsplan Biedenkopf Wissenscampus</a>",
+       "type": "A"
+      },
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Marburg.pdf\" target=\"_blank\">Stationsplan Marburg Hauptbahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "RO",
+       "icoX": 10,
+       "prio": 560,
+       "txtN": "Rollstuhlstellplatz",
+       "type": "A"
+      },
+      {
+       "code": "ER",
+       "icoX": 10,
+       "prio": 560,
+       "txtN": "Rollstuhl: Einstieg mit Bahnhofs-/Zugpersonal - Anmeldung empfohlen",
+       "type": "A"
+      },
+      {
+       "code": "EA",
+       "icoX": 10,
+       "prio": 560,
+       "txtN": "Behindertengerechte Ausstattung",
+       "type": "A"
+      },
+      {
+       "code": "OG",
+       "icoX": 10,
+       "prio": 560,
+       "txtN": "bedingt rollstuhltaugliches WC",
+       "type": "A"
+      },
+      {
+       "code": "SV",
+       "icoX": 10,
+       "prio": 810,
+       "txtN": "Ersatzverkehr",
+       "type": "A"
+      },
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Muecke-FlensungenMuecke.pdf\" target=\"_blank\">Stationsplan Mücke-Flensungen Mücke Bahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "text.realtime.stop.dep.platformChange",
+       "icoX": 9,
+       "txtN": "Abfahrt heute von Gleis 13",
+       "type": "R"
+      },
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Limburg.pdf\" target=\"_blank\">Stationsplan Limburg (Lahn) Bahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "text.realtime.stop.cancelled",
+       "icoX": 18,
+       "txtN": "Halt entfällt",
+       "type": "R"
+      },
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Frankfurt-Hauptbahnhof.pdf\" target=\"_blank\">Stationsplan Frankfurt (Main) Hauptbahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "loc.attr.msg.UMGEBUNGSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.traffiq.de/fileadmin/user_upload/pdfs/Plaene/Frankfurt-Hauptbahnhof.pdf\" target=\"_blank\">Umgebungsplan Frankfurt (Main) Hauptbahnhof</a>",
+       "type": "A"
+      },
+      {
+       "code": "text.realtime.journey.cancelled",
+       "icoX": 19,
+       "txtN": "RB41: Fällt aus",
+       "type": "R"
+      },
+      {
+       "code": "loc.attr.msg.STATIONSPLAN",
+       "icoX": 4,
+       "txtN": "<a href=\"https://www.rmv.de/c/fileadmin/documents/Stationsplaene/Nidda.pdf\" target=\"_blank\">Stationsplan Nidda Bahnhof</a>",
+       "type": "A"
+      }
+     ],
+     "reqLocL": [
+      {
+       "loc": {
+        "countryCodeL": [
+         "de"
+        ],
+        "crd": {
+         "floor": 0,
+         "x": 8663803,
+         "y": 50579892
+        },
+        "globalIdL": [
+         {
+          "id": "de:06531:11016",
+          "type": "A"
+         }
+        ],
+        "msgL": [
+         {
+          "tagL": [
+           "RES_LOC_H3"
+          ],
+          "remX": 0,
+          "sort": 818413568,
+          "sty": "I",
+          "type": "REM"
+         },
+         {
+          "tagL": [
+           "RES_LOC_H3"
+          ],
+          "remX": 1,
+          "sort": 818413568,
+          "sty": "I",
+          "type": "REM"
+         }
+        ],
+        "pRefL": [
+         0,
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13,
+         14,
+         15,
+         16,
+         17,
+         18,
+         19,
+         20,
+         21,
+         22,
+         23,
+         24,
+         25,
+         26,
+         27,
+         28,
+         29,
+         30,
+         31,
+         32,
+         33,
+         34,
+         35,
+         36,
+         37,
+         38,
+         39,
+         40,
+         41,
+         42,
+         43,
+         44,
+         45
+        ],
+        "chgTime": "000500",
+        "extId": "3011016",
+        "icoX": 0,
+        "isFavrbl": true,
+        "isHstrbl": true,
+        "lid": "A=1@O=Gießen Bahnhof@X=8663803@Y=50579892@U=80@L=3011016@",
+        "name": "Gießen Bahnhof",
+        "pCls": 709,
+        "state": "F",
+        "type": "S"
+       },
+       "eteId": "sq|S|Gießen Bahnhof|3011016|8663803|50579892",
+       "state": "VA"
+      }
+     ],
+     "rtSrcL": [
+      {
+       "freeTextIdCount": 0,
+       "name": "HLB-Schiene",
+       "type": "VDV"
+      },
+      {
+       "freeTextIdCount": 0,
+       "name": "R_A_T3_L2_C2",
+       "type": "VDV"
+      }
+     ],
+     "timeStyleL": [
+      {
+       "mode": "ABS"
+      },
+      {
+       "fg": {
+        "b": 66,
+        "g": 12,
+        "r": 212
+       },
+       "mode": "DLT"
+      },
+      {
+       "icoX": 6,
+       "mode": "CNT"
+      },
+      {
+       "mode": "CNT"
+      },
+      {
+       "fg": {
+        "b": 85,
+        "g": 121,
+        "r": 22
+       },
+       "mode": "DLT"
+      },
+      {
+       "fg": {
+        "b": 66,
+        "g": 12,
+        "r": 212
+       },
+       "mode": "ABS",
+       "strikeOut": true
+      },
+      {
+       "fg": {
+        "b": 66,
+        "g": 12,
+        "r": 212
+       },
+       "mode": "CNT",
+       "strikeOut": true
+      }
+     ]
+    },
+    "jnyL": [
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 0,
+        "sort": 372662886,
+        "sty": "M",
+        "tLocX": 1,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8659408,
+       "y": 50573096
+      },
+      "prodL": [
+       {
+        "fIdx": 30,
+        "fLocX": 0,
+        "prodX": 46,
+        "tIdx": 65,
+        "tLocX": 1
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "4 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 46,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141000",
+       "dTimeS": "140600",
+       "idx": 30,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Gießen Johanneskirche",
+      "dist": 11617,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#500501#TA#5#DA#161226#1S#3019851#1T#1320#LS#3019851#LT#1518#PU#80#RT#1#CA#1aE#ZE#11#ZB#Bus 11  #PC#6#FR#3019851#FT#1320#TO#3019851#TT#1518#",
+      "prodX": 46,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 3,
+        "sort": 851181568,
+        "sty": "I",
+        "tLocX": 1,
+        "type": "REM"
+       }
+      ],
+      "pos": {
+       "x": 8663291,
+       "y": 50580009
+      },
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 50,
+        "tIdx": 7,
+        "tLocX": 1
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "N005",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 5",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "persist": false,
+         "remX": 2,
+         "sort": 13107200,
+         "sty": "M",
+         "type": "REM"
+        }
+       ],
+       "dPlatfCh": true,
+       "dProdX": 50,
+       "dProgType": "PROGNOSED",
+       "dTimeS": "140800",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "R",
+      "dirTxt": "Wetzlar Bahnhof/ZOB",
+      "dist": 11521,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#9921#TA#1#DA#161226#1S#3011016#1T#1408#LS#3019851#LT#1444#PU#80#RT#1#CA#1aE#ZE#24#ZB#Bus 24  #PC#6#FR#3011016#FT#1408#TO#3019851#TT#1444#",
+      "prodX": 50,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "pos": {
+       "x": 8661017,
+       "y": 50574562
+      },
+      "prodL": [
+       {
+        "fIdx": 12,
+        "fLocX": 0,
+        "prodX": 51,
+        "tIdx": 13,
+        "tLocX": 2
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "2 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 51,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141000",
+       "dTimeS": "140800",
+       "idx": 12,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Gießen Bahnhof",
+      "dist": 221,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465530#TA#4#DA#161226#1S#3014594#1T#1348#LS#3011016#LT#1412#PU#80#RT#1#CA#1aE#ZE#10#ZB#Bus 10  #PC#6#FR#3014594#FT#1348#TO#3011016#TT#1412#",
+      "prodX": 51,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 3,
+        "himX": 1,
+        "sort": 373721842,
+        "sty": "M",
+        "tLocX": 4,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8661574,
+       "y": 50581160
+      },
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 3,
+        "prodX": 52,
+        "tIdx": 18,
+        "tLocX": 4
+       }
+      ],
+      "stbStop": {
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 52,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "140800",
+       "dTimeS": "140800",
+       "idx": 0,
+       "locX": 3,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Biedenkopf Wissenscampus",
+      "dist": 38435,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#521869#TA#0#DA#161226#1S#3014723#1T#1408#LS#3010281#LT#1533#PU#80#RT#3#CA#1aE#ZE#X40#ZB#Bus X40 #PC#6#FR#3014723#FT#1408#TO#3010281#TT#1533#",
+      "prodX": 52,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 55,
+        "tIdx": 22,
+        "tLocX": 5
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 4",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 55,
+       "dTimeS": "140900",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Reiskirchen-Ettingshausen Am Bahnhof",
+      "dist": 17182,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#55392#TA#3#DA#161226#1S#3011016#1T#1409#LS#3028672#LT#1453#PU#80#RT#1#CA#1aE#ZE#GI-21#ZB#BusGI-21#PC#6#FR#3011016#FT#1409#TO#3028672#TT#1453#",
+      "prodX": 55,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 56,
+        "tIdx": 15,
+        "tLocX": 6
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 3",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "3 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 56,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141300",
+       "dTimeS": "141000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Fernwald-Albach Sonnenstraße",
+      "dist": 9878,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#55103#TA#1#DA#161226#1S#3011016#1T#1410#LS#3019227#LT#1438#PU#80#RT#1#CA#1aE#ZE#GI-22#ZB#BusGI-22#PC#6#FR#3011016#FT#1410#TO#3019227#TT#1438#",
+      "prodX": 56,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 3,
+        "himX": 2,
+        "sort": 372714776,
+        "sty": "M",
+        "tLocX": 2,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8648135,
+       "y": 50527755
+      },
+      "prodL": [
+       {
+        "fIdx": 27,
+        "fLocX": 3,
+        "prodX": 57,
+        "tIdx": 29,
+        "tLocX": 2
+       }
+      ],
+      "stbStop": {
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "12 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 57,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142300",
+       "dTimeS": "141100",
+       "idx": 27,
+       "locX": 3,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen Bahnhof",
+      "dist": 211,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#522304#TA#0#DA#161226#1S#3014552#1T#1305#LS#3011016#LT#1417#PU#80#RT#3#CA#1aE#ZE#378#ZB#Bus 378 #PC#6#FR#3014552#FT#1305#TO#3011016#TT#1417#",
+      "prodX": 57,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 58,
+        "tIdx": 24,
+        "tLocX": 8
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 4",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 58,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141200",
+       "dTimeS": "141200",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Hohenahr-Erda Alte Zigarrenfabrik",
+      "dist": 14241,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#55286#TA#0#DA#161226#1S#3011016#1T#1412#LS#3019256#LT#1450#PU#80#RT#1#CA#1aE#ZE#GI-42#ZB#BusGI-42#PC#6#FR#3011016#FT#1412#TO#3019256#TT#1450#",
+      "prodX": 58,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 9,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 9,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 9,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 9,
+        "type": "REM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 59,
+        "tIdx": 8,
+        "tLocX": 9
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 59,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141200",
+       "dTimeS": "141200",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Marburg Hauptbahnhof",
+      "dist": 27721,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292362#TA#1#DA#161226#1S#3011016#1T#1412#LS#3010011#LT#1442#PU#80#RT#1#CA#CCB#ZE#RB41#ZB#    RB41#PC#2#FR#3011016#FT#1412#TO#3010011#TT#1442#",
+      "prodX": 59,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 3,
+        "sort": 373721833,
+        "sty": "M",
+        "tLocX": 10,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8672712,
+       "y": 50582229
+      },
+      "prodL": [
+       {
+        "fIdx": 14,
+        "fLocX": 0,
+        "prodX": 60,
+        "tIdx": 22,
+        "tLocX": 10
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "2",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "2",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 60,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141200",
+       "dTimeS": "141200",
+       "idx": 14,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Gießen-Kleinlinden Waldweide",
+      "dist": 2866,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465255#TA#0#DA#161226#1S#3014532#1T#1342#LS#3019071#LT#1424#PU#80#RT#1#CA#1aE#ZE#1#ZB#Bus 1   #PC#6#FR#3014532#FT#1342#TO#3019071#TT#1424#",
+      "prodX": 60,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 10,
+        "sort": 911474688,
+        "sty": "I",
+        "tLocX": 12,
+        "type": "REM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 61,
+        "tIdx": 8,
+        "tLocX": 12
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 6",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 61,
+       "dTimeS": "141300",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Hungen Bahnhof",
+      "dist": 19729,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#294111#TA#0#DA#161226#1S#3011016#1T#1413#LS#3011141#LT#1459#PU#80#RT#1#CA#1aE#ZE#RB46E#ZB#BusRB46E#PC#6#FR#3011016#FT#1413#TO#3011141#TT#1459#",
+      "prodX": 61,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 62,
+        "tIdx": 31,
+        "tLocX": 1
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "N005",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 5",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "9 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "persist": false,
+         "remX": 2,
+         "sort": 13107200,
+         "sty": "M",
+         "type": "REM"
+        }
+       ],
+       "dPlatfCh": true,
+       "dProdX": 62,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142400",
+       "dTimeS": "141500",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "R",
+      "dirTxt": "Wetzlar Bahnhof/ZOB",
+      "dist": 11521,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#9898#TA#7#DA#161226#1S#3011016#1T#1415#LS#3019851#LT#1514#PU#80#RT#1#CA#1aE#ZE#24#ZB#Bus 24  #PC#6#FR#3011016#FT#1415#TO#3019851#TT#1514#",
+      "prodX": 62,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 63,
+        "tIdx": 16,
+        "tLocX": 13
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 2",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 63,
+       "dTimeS": "141500",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Münzenberg-Gambach Bahnhofstraße",
+      "dist": 14244,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#50241#TA#3#DA#161226#1S#3011016#1T#1415#LS#3019416#LT#1450#PU#80#RT#1#CA#1aE#ZE#377#ZB#Bus 377 #PC#6#FR#3011016#FT#1415#TO#3019416#TT#1450#",
+      "prodX": 63,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 2,
+        "himX": 4,
+        "sort": 373736939,
+        "sty": "M",
+        "tLocX": 14,
+        "type": "HIM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 64,
+        "tIdx": 22,
+        "tLocX": 14
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 5",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 64,
+       "dTimeS": "141500",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Rabenau-Londorf Burggarten",
+      "dist": 17596,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#60343#TA#1#DA#161226#1S#3011016#1T#1415#LS#3019299#LT#1502#PU#80#RT#1#CA#1aE#ZE#371#ZB#Bus 371 #PC#6#FR#3011016#FT#1415#TO#3019299#TT#1502#",
+      "prodX": 64,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 65,
+        "tIdx": 14,
+        "tLocX": 15
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 65,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141500",
+       "dTimeS": "141500",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen-Wieseck Greizer Straße",
+      "dist": 4801,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#466464#TA#37#DA#161226#1S#3011016#1T#1415#LS#3020842#LT#1440#PU#80#RT#1#CA#1aE#ZE#5#ZB#Bus 5   #PC#6#FR#3011016#FT#1415#TO#3020842#TT#1440#",
+      "prodX": 65,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 5,
+        "sort": 373721833,
+        "sty": "M",
+        "tLocX": 11,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8648216,
+       "y": 50557356
+      },
+      "prodL": [
+       {
+        "fIdx": 19,
+        "fLocX": 0,
+        "prodX": 66,
+        "tIdx": 32,
+        "tLocX": 11
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "3 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 66,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142000",
+       "dTimeS": "141700",
+       "idx": 19,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen-Rödgen Bürgerhaus",
+      "dist": 6547,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465194#TA#3#DA#161226#1S#3014694#1T#1348#LS#3014532#LT#1444#PU#80#RT#1#CA#1aE#ZE#1#ZB#Bus 1   #PC#6#FR#3014694#FT#1348#TO#3014532#TT#1444#",
+      "prodX": 66,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 2,
+        "himX": 6,
+        "sort": 372714776,
+        "sty": "M",
+        "tLocX": 2,
+        "type": "HIM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 67,
+        "tIdx": 28,
+        "tLocX": 2
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 3",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 67,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "141800",
+       "dTimeS": "141800",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen Bahnhof",
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#110448#TA#0#DA#161226#1S#3011016#1T#1418#LS#3011016#LT#1516#PU#80#RT#1#CA#1aE#ZE#379#ZB#Bus 379 #PC#6#FR#3011016#FT#1418#TO#3011016#TT#1516#",
+      "prodX": 67,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 17,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 17,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 17,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 17,
+        "type": "REM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 68,
+        "tIdx": 7,
+        "tLocX": 17
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "15",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "15",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 68,
+       "dProgType": "PROGNOSED",
+       "dTimeS": "142000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Mücke-Flensungen Mücke Bahnhof",
+      "dist": 26122,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#290053#TA#2#DA#161226#1S#3011016#1T#1420#LS#3011210#LT#1458#PU#80#RT#1#CA#5RB#ZE#RB45#ZB#    RB45#PC#2#FR#3011016#FT#1420#TO#3011210#TT#1458#",
+      "prodX": 68,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 69,
+        "tIdx": 13,
+        "tLocX": 18
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 69,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142000",
+       "dTimeS": "142000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen Philosophikum",
+      "dist": 2445,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465518#TA#5#DA#161226#1S#3011016#1T#1420#LS#3014594#LT#1444#PU#80#RT#1#CA#1aE#ZE#10#ZB#Bus 10  #PC#6#FR#3011016#FT#1420#TO#3014594#TT#1444#",
+      "prodX": 69,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 70,
+        "tIdx": 11,
+        "tLocX": 19
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 70,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142000",
+       "dTimeS": "142000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Gießen Eichendorffring",
+      "dist": 2981,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#466209#TA#35#DA#161226#1S#3011016#1T#1420#LS#3014538#LT#1443#PU#80#RT#1#CA#1aE#ZE#2#ZB#Bus 2   #PC#6#FR#3011016#FT#1420#TO#3014538#TT#1443#",
+      "prodX": 70,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "pos": {
+       "x": 8683786,
+       "y": 50570912
+      },
+      "prodL": [
+       {
+        "fIdx": 12,
+        "fLocX": 0,
+        "prodX": 71,
+        "tIdx": 13,
+        "tLocX": 2
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 71,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142300",
+       "dTimeS": "142300",
+       "idx": 12,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Gießen Bahnhof",
+      "dist": 221,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465527#TA#12#DA#161226#1S#3014594#1T#1403#LS#3011016#LT#1427#PU#80#RT#1#CA#1aE#ZE#10#ZB#Bus 10  #PC#6#FR#3014594#FT#1403#TO#3011016#TT#1427#",
+      "prodX": 71,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 72,
+        "tIdx": 12,
+        "tLocX": 20
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 72,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142300",
+       "dTimeS": "142300",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen-Wieseck Burgenring",
+      "dist": 4504,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465977#TA#18#DA#161226#1S#3011016#1T#1423#LS#3020831#LT#1448#PU#80#RT#1#CA#1aE#ZE#15#ZB#Bus 15  #PC#6#FR#3011016#FT#1423#TO#3020831#TT#1448#",
+      "prodX": 72,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 21,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 21,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 21,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 21,
+        "type": "REM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 73,
+        "tIdx": 17,
+        "tLocX": 21
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "13",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "14",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "persist": false,
+         "remX": 12,
+         "sort": 13107200,
+         "sty": "M",
+         "type": "REM"
+        }
+       ],
+       "dPlatfCh": true,
+       "dProdX": 73,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142400",
+       "dTimeS": "142400",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Limburg (Lahn) Bahnhof",
+      "dist": 47761,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#290106#TA#1#DA#161226#1S#3011016#1T#1424#LS#3011025#LT#1537#PU#80#RT#1#CA#5RB#ZE#RB45#ZB#    RB45#PC#2#FR#3011016#FT#1424#TO#3011025#TT#1537#",
+      "prodX": 73,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL_H3"
+        ],
+        "persist": false,
+        "remX": 17,
+        "sort": 13107200,
+        "sty": "M",
+        "type": "REM"
+       }
+      ],
+      "parJnySegL": [
+       {
+        "fLocX": 2,
+        "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292840#TA#2#DA#161226#1S#3011341#1T#1307#LS#3000010#LT#1509#PU#80#RT#1#CA#CCB#ZE#RB42#ZB#    RB42#PC#2#FR#3011341#FT#1307#TO#3000010#TT#1509#",
+        "linkType": "PLANNED",
+        "tLocX": 22,
+        "type": "UNION"
+       }
+      ],
+      "pos": {
+       "x": 8710988,
+       "y": 50671933
+      },
+      "prodL": [
+       {
+        "fIdx": 12,
+        "fLocX": 2,
+        "prodX": 74,
+        "tIdx": 17,
+        "tLocX": 22
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "4",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 6,
+        "txtA": "14:24 Uhr fällt aus"
+       },
+       "dTimeFS": {
+        "styleX": 5,
+        "txtA": "14:24 Uhr fällt aus"
+       },
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "persist": false,
+         "remX": 14,
+         "sort": 13107200,
+         "sty": "M",
+         "type": "REM"
+        }
+       ],
+       "dCncl": true,
+       "dCnclRtSrcX": 0,
+       "dInR": false,
+       "dProdX": 74,
+       "dTimeS": "142400",
+       "idx": 12,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Frankfurt (Main) Hauptbahnhof",
+      "dist": 52557,
+      "isCncl": true,
+      "isRchbl": false,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292292#TA#0#DA#161226#1S#3011077#1T#1331#LS#3000010#LT#1509#PU#80#RT#1#CA#CCB#ZE#RB41#ZB#    RB41#PC#2#FR#3011077#FT#1331#TO#3000010#TT#1509#",
+      "prodX": 74,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216",
+      "waitState": "NOWAIT"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       }
+      ],
+      "parJnySegL": [
+       {
+        "fLocX": 2,
+        "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292292#TA#0#DA#161226#1S#3011077#1T#1331#LS#3000010#LT#1509#PU#80#RT#1#CA#CCB#ZE#RB41#ZB#    RB41#PC#2#FR#3011077#FT#1331#TO#3000010#TT#1509#",
+        "linkType": "PLANNED",
+        "tLocX": 22,
+        "type": "UNION"
+       }
+      ],
+      "pos": {
+       "x": 8540409,
+       "y": 50573366
+      },
+      "prodL": [
+       {
+        "fIdx": 18,
+        "fLocX": 2,
+        "prodX": 75,
+        "tIdx": 23,
+        "tLocX": 22
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "4",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "4",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 75,
+       "dProgType": "PROGNOSED",
+       "dTimeS": "142400",
+       "idx": 18,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Frankfurt (Main) Hauptbahnhof",
+      "dist": 52557,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292840#TA#2#DA#161226#1S#3011341#1T#1307#LS#3000010#LT#1509#PU#80#RT#1#CA#CCB#ZE#RB42#ZB#    RB42#PC#2#FR#3011341#FT#1307#TO#3000010#TT#1509#",
+      "prodX": 75,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 7,
+        "sort": 373721833,
+        "sty": "M",
+        "tLocX": 16,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8721155,
+       "y": 50592495
+      },
+      "prodL": [
+       {
+        "fIdx": 11,
+        "fLocX": 0,
+        "prodX": 76,
+        "tIdx": 32,
+        "tLocX": 16
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "2",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "2",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 76,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142700",
+       "dTimeS": "142700",
+       "idx": 11,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Gießen-Lützellinden Rechtenbacher Hohl",
+      "dist": 6437,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465246#TA#11#DA#161226#1S#3014692#1T#1403#LS#3014694#LT#1456#PU#80#RT#1#CA#1aE#ZE#1#ZB#Bus 1   #PC#6#FR#3014692#FT#1403#TO#3014694#TT#1456#",
+      "prodX": 76,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 0,
+        "sort": 372662886,
+        "sty": "M",
+        "tLocX": 1,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8659408,
+       "y": 50573096
+      },
+      "prodL": [
+       {
+        "fIdx": 36,
+        "fLocX": 0,
+        "prodX": 77,
+        "tIdx": 65,
+        "tLocX": 1
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "2",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 77,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "142700",
+       "dTimeS": "142700",
+       "idx": 36,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "R",
+      "dirTxt": "Wetzlar Bahnhof/ZOB",
+      "dist": 11617,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#500501#TA#5#DA#161226#1S#3019851#1T#1320#LS#3019851#LT#1518#PU#80#RT#1#CA#1aE#ZE#11#ZB#Bus 11  #PC#6#FR#3019851#FT#1320#TO#3019851#TT#1518#",
+      "prodX": 77,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 78,
+        "tIdx": 12,
+        "tLocX": 24
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "N005",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 5",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "msgL": [
+        {
+         "tagL": [
+          "RES_LOC_H3"
+         ],
+         "persist": false,
+         "remX": 2,
+         "sort": 13107200,
+         "sty": "M",
+         "type": "REM"
+        }
+       ],
+       "dPlatfCh": true,
+       "dProdX": 78,
+       "dProgType": "PROGNOSED",
+       "dTimeS": "143000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "R",
+      "dirTxt": "Heuchelheim-Kinzenbach Kirche",
+      "dist": 3799,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#9914#TA#0#DA#161226#1S#3011016#1T#1430#LS#3014568#LT#1452#PU#80#RT#1#CA#1aE#ZE#24#ZB#Bus 24  #PC#6#FR#3011016#FT#1430#TO#3014568#TT#1452#",
+      "prodX": 78,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 79,
+        "tIdx": 14,
+        "tLocX": 15
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 79,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143000",
+       "dTimeS": "143000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen-Wieseck Greizer Straße",
+      "dist": 4801,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#466464#TA#38#DA#161226#1S#3011016#1T#1430#LS#3020842#LT#1455#PU#80#RT#1#CA#1aE#ZE#5#ZB#Bus 5   #PC#6#FR#3011016#FT#1430#TO#3020842#TT#1455#",
+      "prodX": 79,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 22,
+        "type": "REM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 80,
+        "tIdx": 10,
+        "tLocX": 22
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "3",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "3",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 80,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143200",
+       "dTimeS": "143200",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Frankfurt (Main) Hauptbahnhof",
+      "dist": 52557,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292700#TA#5#DA#161226#1S#3011016#1T#1432#LS#3000010#LT#1525#PU#80#RT#1#CA#CCB#ZE#RB37#ZB#    RB37#PC#2#FR#3011016#FT#1432#TO#3000010#TT#1525#",
+      "prodX": 80,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 8,
+        "sort": 373721833,
+        "sty": "M",
+        "tLocX": 23,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8625824,
+       "y": 50539135
+      },
+      "prodL": [
+       {
+        "fIdx": 20,
+        "fLocX": 0,
+        "prodX": 81,
+        "tIdx": 31,
+        "tLocX": 23
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "1 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 81,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143300",
+       "dTimeS": "143200",
+       "idx": 20,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen Lufthansastraße",
+      "dist": 4762,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465201#TA#13#DA#161226#1S#3014694#1T#1403#LS#3014692#LT#1455#PU#80#RT#1#CA#1aE#ZE#1#ZB#Bus 1   #PC#6#FR#3014694#FT#1403#TO#3014692#TT#1455#",
+      "prodX": 81,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 82,
+        "tIdx": 26,
+        "tLocX": 25
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 2",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 82,
+       "dTimeS": "143300",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Schotten Vulkaneum",
+      "dist": 33789,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#50312#TA#0#DA#161226#1S#3011016#1T#1433#LS#3019114#LT#1548#PU#80#RT#1#CA#1aE#ZE#X34#ZB#Bus X34 #PC#6#FR#3011016#FT#1433#TO#3019114#TT#1548#",
+      "prodX": 82,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 83,
+        "tIdx": 13,
+        "tLocX": 18
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 83,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143500",
+       "dTimeS": "143500",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Gießen Philosophikum",
+      "dist": 2445,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#465514#TA#13#DA#161226#1S#3011016#1T#1435#LS#3014594#LT#1459#PU#80#RT#1#CA#1aE#ZE#10#ZB#Bus 10  #PC#6#FR#3011016#FT#1435#TO#3014594#TT#1459#",
+      "prodX": 83,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 84,
+        "tIdx": 11,
+        "tLocX": 19
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dPltfS": {
+        "txt": "Bstg. 1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 84,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143500",
+       "dTimeS": "143500",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Gießen Eichendorffring",
+      "dist": 2981,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#466209#TA#36#DA#161226#1S#3011016#1T#1435#LS#3014538#LT#1458#PU#80#RT#1#CA#1aE#ZE#2#ZB#Bus 2   #PC#6#FR#3011016#FT#1435#TO#3014538#TT#1458#",
+      "prodX": 84,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 0,
+        "himX": 0,
+        "sort": 372662886,
+        "sty": "M",
+        "tLocX": 1,
+        "type": "HIM"
+       }
+      ],
+      "pos": {
+       "x": 8529711,
+       "y": 50548385
+      },
+      "prodL": [
+       {
+        "fIdx": 30,
+        "fLocX": 0,
+        "prodX": 85,
+        "tIdx": 65,
+        "tLocX": 1
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "1",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "4 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 85,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "144000",
+       "dTimeS": "143600",
+       "idx": 30,
+       "locX": 0,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Gießen Johanneskirche",
+      "dist": 11617,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#500501#TA#6#DA#161226#1S#3019851#1T#1350#LS#3019851#LT#1548#PU#80#RT#1#CA#1aE#ZE#11#ZB#Bus 11  #PC#6#FR#3019851#FT#1350#TO#3019851#TT#1548#",
+      "prodX": 85,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 26,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 26,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 26,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 26,
+        "type": "REM"
+       }
+      ],
+      "pos": {
+       "x": 8769292,
+       "y": 50281801
+      },
+      "prodL": [
+       {
+        "fIdx": 5,
+        "fLocX": 2,
+        "prodX": 86,
+        "tIdx": 17,
+        "tLocX": 26
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 86,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143700",
+       "dTimeS": "143700",
+       "idx": 5,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Kirchhain Bahnhof",
+      "dist": 32728,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292334#TA#1#DA#161226#1S#3000010#1T#1349#LS#3011077#LT#1521#PU#80#RT#1#CA#CCB#ZE#RB41#ZB#    RB41#PC#2#FR#3000010#FT#1349#TO#3011077#TT#1521#",
+      "prodX": 86,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_H2"
+        ],
+        "fLocX": 3,
+        "himX": 9,
+        "sort": 373710230,
+        "sty": "M",
+        "tLocX": 27,
+        "type": "HIM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 2,
+        "fLocX": 3,
+        "prodX": 87,
+        "tIdx": 13,
+        "tLocX": 27
+       }
+      ],
+      "stbStop": {
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 87,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "143900",
+       "dTimeS": "143900",
+       "idx": 2,
+       "locX": 3,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Hüttenberg-Rechtenbach Hochelheimer Straße",
+      "dist": 8859,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#7392#TA#1#DA#161226#1S#3019983#1T#1434#LS#3021965#LT#1509#PU#80#RT#1#CA#1aE#ZE#310#ZB#Bus 310 #PC#6#FR#3019983#FT#1434#TO#3021965#TT#1509#",
+      "prodX": 87,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 88,
+        "tIdx": 15,
+        "tLocX": 6
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 3",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 88,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "144000",
+       "dTimeS": "144000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Fernwald-Albach Sonnenstraße",
+      "dist": 9878,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#55103#TA#2#DA#161226#1S#3011016#1T#1440#LS#3019227#LT#1508#PU#80#RT#1#CA#1aE#ZE#GI-22#ZB#BusGI-22#PC#6#FR#3011016#FT#1440#TO#3019227#TT#1508#",
+      "prodX": 88,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 6,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 29,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 7,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 29,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 8,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 29,
+        "type": "REM"
+       },
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 9,
+        "sort": 878706688,
+        "sty": "I",
+        "tLocX": 29,
+        "type": "REM"
+       }
+      ],
+      "pos": {
+       "x": 8769292,
+       "y": 50281801
+      },
+      "prodL": [
+       {
+        "fIdx": 5,
+        "fLocX": 2,
+        "prodX": 89,
+        "tIdx": 23,
+        "tLocX": 29
+       }
+      ],
+      "stbStop": {
+       "dPltfR": {
+        "txt": "1",
+        "type": "PL"
+       },
+       "dPltfS": {
+        "txt": "1",
+        "type": "PL"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 4,
+        "txtA": "pünktlich"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 89,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "144000",
+       "dTimeS": "144000",
+       "idx": 5,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "2",
+      "dirTxt": "Siegen Hauptbahnhof",
+      "dist": 56202,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#292858#TA#1#DA#161226#1S#3000010#1T#1349#LS#3011341#LT#1552#PU#80#RT#1#CA#CCB#ZE#RB42#ZB#    RB42#PC#2#FR#3000010#FT#1349#TO#3011341#TT#1552#",
+      "prodX": 89,
+      "resLDrawStyleX": 3,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 2,
+      "trainStartDate": "20261216"
+     },
+     {
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 90,
+        "tIdx": 18,
+        "tLocX": 30
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 4",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 2
+       },
+       "dTimeFR": {
+        "styleX": 1,
+        "txtA": "4 Minuten später"
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 90,
+       "dProgType": "PROGNOSED",
+       "dTimeR": "144400",
+       "dTimeS": "144000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "H",
+      "dirTxt": "Reiskirchen-Lindenstruth Wieseckhalle",
+      "dist": 13766,
+      "isRchbl": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#522993#TA#0#DA#161226#1S#3011016#1T#1440#LS#3021759#LT#1511#PU#80#RT#3#CA#1aE#ZE#GI-21#ZB#BusGI-21#PC#6#FR#3011016#FT#1440#TO#3021759#TT#1511#",
+      "prodX": 90,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     },
+     {
+      "msgL": [
+       {
+        "tagL": [
+         "RES_JNY_DTL"
+        ],
+        "fLocX": 2,
+        "remX": 10,
+        "sort": 911474688,
+        "sty": "I",
+        "tLocX": 31,
+        "type": "REM"
+       }
+      ],
+      "prodL": [
+       {
+        "fIdx": 0,
+        "fLocX": 2,
+        "prodX": 91,
+        "tIdx": 13,
+        "tLocX": 31
+       }
+      ],
+      "stbStop": {
+       "dPltfS": {
+        "txt": "Bstg. 6",
+        "type": "ST"
+       },
+       "dTimeFC": {
+        "styleX": 3
+       },
+       "dTimeFS": {
+        "styleX": 0
+       },
+       "dProdX": 91,
+       "dTimeS": "144000",
+       "idx": 0,
+       "locX": 2,
+       "type": "N"
+      },
+      "date": "20261216",
+      "dirFlg": "1",
+      "dirTxt": "Nidda Bahnhof",
+      "dist": 30273,
+      "isRchbl": true,
+      "isRedir": true,
+      "jid": "2|#VN#1#ST#1797362216#PI#0#ZI#524638#TA#0#DA#161226#1S#3011016#1T#1440#LS#3011145#LT#1558#PU#80#RT#3#CA#1aE#ZE#RB46E#ZB#BusRB46E#PC#6#FR#3011016#FT#1440#TO#3011145#TT#1558#",
+      "prodX": 91,
+      "resLDrawStyleX": 1,
+      "status": "P",
+      "subscr": "F",
+      "sumLDrawStyleX": 0,
+      "trainStartDate": "20261216"
+     }
+    ],
+    "locRefL": [
+     0,
+     2,
+     3
+    ],
+    "fpB": "20260913",
+    "fpE": "20270925",
+    "planrtTS": "1797426449",
+    "sD": "20261216",
+    "sT": "140754",
+    "type": "DEP"
+   },
+   "err": "OK",
+   "id": "1|5|"
+  }
+ ],
+ "view": {
+  "id": "standard",
+  "index": 0,
+  "type": "WGS84"
+ },
+ "err": "OK",
+ "id": "zam6jqai4w85pm8x",
+ "lang": "deu",
+ "ver": "1.79"
+}
