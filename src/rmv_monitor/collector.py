@@ -25,7 +25,11 @@ from rmv_monitor.models import dedupe
 
 log = logging.getLogger(__name__)
 
+# Reihenfolge = Vorrang. RMV-Auskunft (HAFAS Lyra): „Auswahl bestätigen“ ohne angehakte Zusatzkategorien
+# = nur unbedingt erforderliche Cookies, keine Webanalyse. Die übrigen Beschriftungen sind Rückfälle.
 CONSENT_BUTTONS = (
+    "Auswahl bestätigen",
+    "Alle bestätigen",
     "Alle akzeptieren",
     "Akzeptieren",
     "Zustimmen",
@@ -37,9 +41,13 @@ CONSENT_BUTTONS = (
 @dataclass
 class _Capture:
     responses: list[Response] = field(default_factory=list)
+    requests: list[str] = field(default_factory=list)  # für den Debug-Modus: alle Datenabrufe
 
     def on_response(self, response: Response) -> None:
-        if "mgate" in response.url and response.request.resource_type in ("xhr", "fetch"):
+        kind = response.request.resource_type
+        if kind in ("document", "xhr", "fetch", "script"):
+            self.requests.append(f"{response.status} {kind:8} {response.request.method:4} {response.url}")
+        if "mgate" in response.url and kind in ("xhr", "fetch"):
             self.responses.append(response)
 
     def payloads(self) -> list[Any]:
@@ -52,16 +60,47 @@ class _Capture:
         return out
 
 
-def _accept_consent(page: Page) -> None:
+def _click_consent(page: Page) -> str | None:
+    """Sichtbaren Einwilligungsknopf (nach Vorrang) klicken; liefert die Beschriftung oder None."""
     for label in CONSENT_BUTTONS:
         btn = page.get_by_role("button", name=label, exact=True)
         try:
             if btn.count() and btn.first.is_visible():
                 btn.first.click(timeout=2000)
-                log.debug("Einwilligungsdialog bestätigt: %s", label)
-                return
+                return label
         except Exception as exc:
             log.debug("Einwilligungsknopf %r nicht klickbar: %s", label, exc)
+    return None
+
+
+def _handle_consent(page: Page, capture: _Capture, wait_s: float) -> str | None:
+    """Auf den (verzögert erscheinenden) Cookie-Dialog warten und ihn bestätigen.
+
+    Kommt vorher schon eine mgate-Antwort, gibt es keinen blockierenden Dialog.
+    """
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        label = _click_consent(page)
+        if label:
+            log.info("Cookie-Dialog bestätigt: %s", label)
+            return label
+        if capture.responses:
+            return None
+        page.wait_for_timeout(200)
+    return None
+
+
+def _wait_for_board(page: Page, capture: _Capture, timeout_s: float) -> None:
+    """Warten, bis die Tafel Daten geladen hat (mgate-Antwort), dann bis Ruhe im Netz."""
+    deadline = time.monotonic() + timeout_s
+    while not capture.responses and time.monotonic() < deadline:
+        page.wait_for_timeout(250)
+    if not capture.responses:
+        log.debug("keine mgate-Antwort innerhalb von %.0f s", timeout_s)
+    try:
+        page.wait_for_load_state("networkidle", timeout=10_000)
+    except Exception:
+        log.debug("networkidle nicht erreicht, werte trotzdem aus")
 
 
 class Collector:
@@ -111,11 +150,13 @@ class Collector:
             resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             if resp is not None and resp.status >= 400:
                 raise RuntimeError(f"HTTP {resp.status} beim Laden der Seite")
-            _accept_consent(page)
-            try:
-                page.wait_for_load_state("networkidle", timeout=timeout_ms)
-            except Exception:
-                log.debug("networkidle nicht erreicht, werte trotzdem aus")
+            if _handle_consent(page, capture, self.cfg.collector.consent_wait_s):
+                # Die Tafel aus der URL lädt erst nach gespeicherter Einwilligung -> neu laden
+                capture.responses.clear()
+                page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+                if _click_consent(page):  # Dialog trotz Einwilligung erneut? Dann nochmals bestätigen
+                    log.warning("Cookie-Dialog erschien nach dem Neuladen erneut")
+            _wait_for_board(page, capture, self.cfg.collector.page_timeout_s)
             page.wait_for_timeout(self.cfg.collector.settle_s * 1000)
 
             payloads = capture.payloads()
@@ -128,7 +169,7 @@ class Collector:
                 source = "dom"
             departures = dedupe(departures)
             if self.debug_dir:
-                self._write_debug(stop, run_ts, page, payloads, text)
+                self._write_debug(stop, run_ts, page, payloads, text, capture.requests)
             n_boards = sum(len(find_station_boards(p)) for p in payloads)
             log.info(
                 "%s (%s): %d Abfahrten, Quelle %s, %d StationBoard-Antworten",
@@ -147,7 +188,7 @@ class Collector:
             log.warning("%s (%s): Abruf fehlgeschlagen: %s", stop.name, stop.id, exc)
             if self.debug_dir:
                 try:
-                    self._write_debug(stop, run_ts, page, capture.payloads(), "")
+                    self._write_debug(stop, run_ts, page, capture.payloads(), "", capture.requests)
                 except Exception:
                     log.debug("Debug-Ausgabe nach Fehler nicht möglich", exc_info=True)
             first_line = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
@@ -155,13 +196,22 @@ class Collector:
         finally:
             context.close()
 
-    def _write_debug(self, stop: Stop, run_ts: datetime, page: Page, payloads: list[Any], text: str) -> None:
+    def _write_debug(
+        self,
+        stop: Stop,
+        run_ts: datetime,
+        page: Page,
+        payloads: list[Any],
+        text: str,
+        requests: list[str],
+    ) -> None:
         assert self.debug_dir is not None
         self.debug_dir.mkdir(parents=True, exist_ok=True)
         base = self.debug_dir / f"{stop.id}_{run_ts:%Y%m%d_%H%M%S}"
         Path(f"{base}_net.json").write_text(
             json.dumps(payloads, ensure_ascii=False, indent=1), encoding="utf-8"
         )
+        Path(f"{base}_requests.txt").write_text("\n".join(requests) + "\n", encoding="utf-8")
         Path(f"{base}_dom.txt").write_text(text or page.inner_text("body"), encoding="utf-8")
         Path(f"{base}_dom.html").write_text(page.content(), encoding="utf-8")
         page.screenshot(path=f"{base}.png", full_page=True)

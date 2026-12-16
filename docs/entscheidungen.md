@@ -4,6 +4,7 @@ Warum etwas so gebaut ist. Neueste oben. Je Eintrag: Datum · Entscheidung · Be
 
 | Datum | Entscheidung | Begründung | Verworfen |
 |---|---|---|---|
+| 2026-12-16 | Cookie-Dialog der RMV-Auskunft mit „Auswahl bestätigen“ (nur erforderliche Cookies), danach Tafel neu laden | Dialog blockiert sonst die Tafel (erster Serverlauf: 0 Abfahrten); keine Webanalyse, damit automatische Abrufe die RMV-Statistik nicht verfälschen | „Alle bestätigen“ (nur Rückfall) |
 | 2026-12-16 | Update mit Image-Tags `kandidat` → `latest`, alter Stand als `vorher` | Rücksprung ohne Neubau in Sekunden | Neubau des alten Stands beim Rücksprung (langsam, kann selbst scheitern) |
 | 2026-12-16 | uv-Installation im Image per PyPI statt `COPY --from=ghcr.io/astral-sh/uv` | gleiche Quelle wie alle Pakete; ghcr-Blobs in manchen Netzen gesperrt | uv-Image von ghcr |
 | 2026-12-16 | Konfiguration als TOML in `/etc/rmv-monitor/monitor.toml`, je Takt neu gelesen | Haltestellen ohne Neustart und ohne Codeänderung pflegbar; stdlib `tomllib`, kein neues Paket | YAML (zusätzliches Paket), Umgebungsvariablen (für Listen unhandlich) |
