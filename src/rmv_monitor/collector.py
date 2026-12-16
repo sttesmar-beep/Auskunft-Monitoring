@@ -219,6 +219,11 @@ def _norm(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _norm_lines(text: str) -> str:
+    """Mehrzeiligen Vorschlag einzeilig für Protokoll und Fehlermeldung."""
+    return " ".join(text.split())
+
+
 def _search_stop(page: Page, stop: Stop, timeout_s: float) -> None:
     """Wie ein Fahrgast: Reiter „Abfahrten“, Name eintippen, passenden Vorschlag wählen, „SUCHEN“.
 
@@ -244,18 +249,19 @@ def _search_stop(page: Page, stop: Stop, timeout_s: float) -> None:
     deadline = time.monotonic() + timeout_s
     offered: list[str] = []
     while time.monotonic() < deadline:
-        offered = [t.strip() for t in options.all_inner_texts()]
-        for i, text in enumerate(offered):
-            if _norm(text.splitlines()[0] if text else "") == wanted:
-                options.nth(i).click(timeout=2000)
-                log.info("Vorschlag gewählt: %s", text.splitlines()[0])
-                break
-        else:
-            page.wait_for_timeout(250)
-            continue
-        break
+        offered = options.all_inner_texts()
+        # rmv.de zeigt je Vorschlag die Art („Haltestelle“, „Adresse“) über dem Namen: jede Zeile prüfen
+        hit = next(
+            (i for i, text in enumerate(offered) if any(_norm(line) == wanted for line in text.splitlines())),
+            None,
+        )
+        if hit is not None:
+            options.nth(hit).click(timeout=2000)
+            log.info("Vorschlag gewählt: %s", _norm_lines(offered[hit]))
+            break
+        page.wait_for_timeout(250)
     else:
-        shown = "; ".join(o.splitlines()[0] for o in offered if o)[:200] or "keine"
+        shown = "; ".join(_norm_lines(o) for o in offered if o.strip())[:300] or "keine"
         raise RuntimeError(f"kein Vorschlag passt genau zu „{stop.name}“ (Vorschläge: {shown})")
 
     search = page.get_by_role("button", name=re.compile(r"^\s*suchen\s*$", re.IGNORECASE))

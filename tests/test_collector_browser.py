@@ -122,10 +122,15 @@ document.getElementById('ort').addEventListener('input', async (e) => {
   const res = await gate('LocMatch', {req: {input: {loc: {name: e.target.value}}}});
   const ul = document.getElementById('vorschlaege'); ul.innerHTML = '';
   for (const loc of res.svcResL[0].res.match.locL) {
-    const li = document.createElement('li'); li.setAttribute('role', 'option'); li.innerText = loc.name;
+    const li = document.createElement('li'); li.setAttribute('role', 'option');
+    const typ = document.createElement('div'); typ.innerText = loc.typ;  // wie rmv.de: Art über dem Namen
+    const name = document.createElement('div'); name.innerText = loc.name;
+    li.append(typ, name);
     li.onclick = () => { gewaehlt = loc.extId; e.target.value = loc.name; ul.innerHTML = ''; };
     ul.appendChild(li);
   }
+  const mehr = document.createElement('li'); mehr.setAttribute('role', 'option');
+  mehr.innerText = 'Mehr Ergebnisse'; ul.appendChild(mehr);
 });
 document.getElementById('suchen').onclick = async () => {
   if (!gewaehlt) { document.getElementById('meldung').innerText = 'Bitte Haltestelle wählen'; return; }
@@ -143,8 +148,10 @@ LOC_MATCH = json.dumps(
                 "res": {
                     "match": {
                         "locL": [
-                            {"name": "Gießen Oswaldsgarten", "extId": "936400"},
-                            {"name": "Gießen Bahnhof", "extId": "936433"},
+                            {"typ": "Haltestelle", "name": "Gießen Oswaldsgarten", "extId": "936400"},
+                            {"typ": "Haltestelle", "name": "Gießen Bahnhofstraße", "extId": "936401"},
+                            {"typ": "Adresse", "name": "Gießen, Bahnhof", "extId": "A1"},
+                            {"typ": "Haltestelle", "name": "Gießen  bahnhof", "extId": "936433"},
                         ]
                     }
                 },
@@ -329,4 +336,5 @@ def test_search_without_matching_suggestion(fast_cfg: Config) -> None:
     hook = _hook(200, body, html=SEARCH_HTML, log=log)
     res = _collect(fast_cfg, hook, stop=Stop("999999", "Haltestelle 999999 (Name eintragen)"))
     assert not res.ok and "stb_post" not in log
-    assert res.error and "kein Vorschlag passt genau" in res.error and "Gießen Bahnhof" in res.error
+    assert res.error and "kein Vorschlag passt genau" in res.error
+    assert "Haltestelle Gießen Oswaldsgarten" in res.error  # Vorschläge vollständig, nicht nur „Haltestelle“
