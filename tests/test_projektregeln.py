@@ -43,3 +43,12 @@ def test_playwright_version_matches_image() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text("utf-8")
     m = re.search(r'"playwright==([\d.]+)"', pyproject)
     assert m and f"playwright/python:v{m.group(1)}-" in dockerfile
+
+
+def test_cookie_dialog_never_accepts_all() -> None:
+    """Entscheidung: nur erforderliche Cookies. Kein „Alle …“-Knopf darf je geklickt werden."""
+    from rmv_monitor.collector import CONSENT_BUTTON, CONSENT_FALLBACKS
+
+    labels = [CONSENT_BUTTON, *CONSENT_FALLBACKS]
+    assert CONSENT_BUTTON == "Auswahl bestätigen"
+    assert not [x for x in labels if "alle" in x.casefold() or "akzept" in x.casefold()]

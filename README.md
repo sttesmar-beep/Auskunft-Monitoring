@@ -27,7 +27,7 @@ Danach Haltestellen in `/etc/rmv-monitor/monitor.toml` und SMTP-Daten in `/etc/r
 ```bash
 cd /opt/rmv-monitor && sudo docker compose run --rm collector rmv-monitor collect --debug --no-db -v
 ```
-Die Mitschnitte liegen danach unter `/var/lib/rmv-monitor/daten/debug/` (`*_net.json`, `*_dom.txt`, `*.png`).
+Die Mitschnitte liegen danach unter `/var/lib/rmv-monitor/daten/debug/` (`*_net.json`, `*_gate.json` = alle HAFAS-Anfragen/-Antworten roh, `*_requests.txt`, `*_dom.txt`, `*.png`).
 `Quelle=net` heißt: HAFAS-JSON wurde erkannt (bevorzugt). `Quelle=dom` heißt: nur Textauswertung (Fallback).
 
 ## Lokal entwickeln und prüfen (wie in der CI)

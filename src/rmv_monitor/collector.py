@@ -11,12 +11,16 @@ Erkenntnisse aus dem ersten Serverlauf (16.12.2026):
 - Die Web-App registriert einen Service Worker, der die Badge-Schnittstelle nutzt. Headless-Chromium
   beendet die Seite daraufhin („Page crashed“). Service Worker werden deshalb blockiert.
 - Bilder, Kartenkacheln, Schriften und Werbebanner braucht die Tafel nicht; sie werden blockiert.
+- Die Haltestelle aus der Adresse (#!P|SQ!H|…) wird nicht ins Formular übernommen, es kommt keine Tafel.
+  Darum sucht der Collector wie ein Fahrgast: Name eintippen, passenden Vorschlag wählen, „SUCHEN“.
+- Im Cookie-Dialog erscheint „Alle bestätigen“ teils vor „Auswahl bestätigen“; geklickt wird nur Letzteres.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -43,17 +47,12 @@ from rmv_monitor.models import dedupe
 
 log = logging.getLogger(__name__)
 
-# Reihenfolge = Vorrang. RMV-Auskunft (HAFAS Lyra): „Auswahl bestätigen“ ohne angehakte Zusatzkategorien
-# = nur unbedingt erforderliche Cookies, keine Webanalyse. Die übrigen Beschriftungen sind Rückfälle.
-CONSENT_BUTTONS = (
-    "Auswahl bestätigen",
-    "Alle bestätigen",
-    "Alle akzeptieren",
-    "Akzeptieren",
-    "Zustimmen",
-    "Einverstanden",
-    "Alle Cookies akzeptieren",
-)
+# RMV-Auskunft (HAFAS Lyra): „Auswahl bestätigen“ ohne angehakte Zusatzkategorien = nur unbedingt
+# erforderliche Cookies, keine Webanalyse (Entscheidung, siehe docs/entscheidungen.md).
+CONSENT_BUTTON = "Auswahl bestätigen"
+# Nur falls es den RMV-Knopf gar nicht gibt (z. B. neuer Dialog), mit Warnung im Protokoll.
+# Nie dabei: „Alle bestätigen“, „Alle akzeptieren“ usw. (ein Test prüft das).
+CONSENT_FALLBACKS = ("Nur erforderliche Cookies", "Nur notwendige Cookies", "Ablehnen")
 
 # Für die Tafel nicht nötig: spart Speicher/CPU und schont die Server.
 BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
@@ -76,10 +75,19 @@ def _block_ballast(route: Route) -> None:
         route.fallback()
 
 
-def _methods(payload: Any) -> list[str]:
+def _methods(payload: Any, key: str = "svcResL") -> list[str]:
     if not isinstance(payload, dict):
         return []
-    return [str(s.get("meth")) for s in payload.get("svcResL") or [] if isinstance(s, dict)]
+    return [str(s.get("meth")) for s in payload.get(key) or [] if isinstance(s, dict)]
+
+
+def _json_or_text(text: str | None) -> Any:
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
 
 
 @dataclass
@@ -87,6 +95,7 @@ class _Capture:
     responses: list[Response] = field(default_factory=list)
     requests: list[str] = field(default_factory=list)  # für den Debug-Modus: alle Datenabrufe
     _parsed: dict[int, Any] = field(default_factory=dict)
+    _raw_text: dict[int, str | None] = field(default_factory=dict)
 
     def on_response(self, response: Response) -> None:
         kind = response.request.resource_type
@@ -95,14 +104,21 @@ class _Capture:
         if kind in ("xhr", "fetch") and is_hafas_url(response.url):
             self.responses.append(response)
 
+    def _raw(self, r: Response) -> str | None:
+        key = id(r)
+        if key not in self._raw_text:
+            try:
+                self._raw_text[key] = r.text()
+            except Exception as exc:  # Antwort nicht (mehr) lesbar
+                log.debug("HAFAS-Antwort nicht lesbar (%s): %s", r.url, exc)
+                self._raw_text[key] = None
+        return self._raw_text[key]
+
     def _payload(self, r: Response) -> Any:
         key = id(r)
         if key not in self._parsed:
-            try:
-                self._parsed[key] = json.loads(r.text())
-            except Exception as exc:  # Antwort nicht (mehr) lesbar oder kein JSON
-                log.debug("HAFAS-Antwort nicht auswertbar (%s): %s", r.url, exc)
-                self._parsed[key] = None
+            parsed = _json_or_text(self._raw(r))
+            self._parsed[key] = parsed if isinstance(parsed, dict | list) else None
         return self._parsed[key]
 
     def payloads(self) -> list[Any]:
@@ -117,20 +133,49 @@ class _Capture:
         out = []
         for r in self.responses:
             meths = _methods(self._payload(r))
-            out.append(f"HAFAS {', '.join(meths) if meths else '(kein svcResL)'} <- {r.url}")
+            asked = _methods(_json_or_text(r.request.post_data), "svcReqL")
+            out.append(
+                f"HAFAS {', '.join(meths) if meths else '(kein svcResL)'} <- {r.url}"
+                f" (Anfrage: {', '.join(asked) or '?'})"
+            )
         return out
 
+    def gate_log(self) -> list[dict[str, Any]]:
+        """Alle HAFAS-Anfragen und -Antworten im Rohformat (Debug), auch ohne svcResL."""
+        return [
+            {
+                "url": r.url,
+                "status": r.status,
+                "request_methods": _methods(_json_or_text(r.request.post_data), "svcReqL"),
+                "request": _json_or_text(r.request.post_data),
+                "response": _json_or_text(self._raw(r)),
+            }
+            for r in self.responses
+        ]
 
-def _click_consent(page: Page) -> str | None:
-    """Sichtbaren Einwilligungsknopf (nach Vorrang) klicken; liefert die Beschriftung oder None."""
-    for label in CONSENT_BUTTONS:
-        btn = page.get_by_role("button", name=label, exact=True)
-        try:
-            if btn.count() and btn.first.is_visible():
-                btn.first.click(timeout=2000)
+
+def _click_button(page: Page, label: str) -> bool:
+    """Sichtbaren Knopf mit genau dieser Beschriftung ins Bild scrollen und klicken."""
+    btn = page.get_by_role("button", name=label, exact=True)
+    try:
+        if btn.count() and btn.first.is_visible():
+            btn.first.scroll_into_view_if_needed(timeout=2000)
+            btn.first.click(timeout=2000)
+            return True
+    except Exception as exc:
+        log.debug("Knopf %r nicht klickbar: %s", label, exc)
+    return False
+
+
+def _click_consent(page: Page, fallbacks: bool = False) -> str | None:
+    """„Auswahl bestätigen“ klicken; nur mit fallbacks=True auch Ersatzbeschriftungen."""
+    if _click_button(page, CONSENT_BUTTON):
+        return CONSENT_BUTTON
+    if fallbacks:
+        for label in CONSENT_FALLBACKS:
+            if _click_button(page, label):
+                log.warning("Cookie-Dialog ohne „%s“, stattdessen geklickt: %s", CONSENT_BUTTON, label)
                 return label
-        except Exception as exc:
-            log.debug("Einwilligungsknopf %r nicht klickbar: %s", label, exc)
     return None
 
 
@@ -147,20 +192,77 @@ def _handle_consent(page: Page, capture: _Capture, wait_s: float) -> tuple[str |
             log.info("Cookie-Dialog bestätigt: %s", label)
             return label, board_before
         page.wait_for_timeout(200)
-    return None, capture.has_board()
+    board_before = capture.has_board()
+    label = _click_consent(page, fallbacks=True)
+    if label is None and page.get_by_text("Cookie", exact=False).count():
+        log.warning("Cookie-Dialog: Knopf „%s“ nicht gefunden, nichts geklickt", CONSENT_BUTTON)
+    return label, board_before
 
 
-def _wait_for_board(page: Page, capture: _Capture, timeout_s: float) -> None:
+def _wait_for_board(page: Page, capture: _Capture, timeout_s: float, idle: bool = True) -> bool:
     """Warten, bis eine StationBoard-Antwort da ist, dann kurz bis Ruhe im Netz."""
     deadline = time.monotonic() + timeout_s
     while not capture.has_board() and time.monotonic() < deadline:
         page.wait_for_timeout(250)
-    if not capture.has_board():
+    found = capture.has_board()
+    if not found:
         log.debug("keine StationBoard-Antwort innerhalb von %.0f s", timeout_s)
-    try:
-        page.wait_for_load_state("networkidle", timeout=10_000)
-    except Exception:
-        log.debug("networkidle nicht erreicht, werte trotzdem aus")
+    if idle:
+        try:
+            page.wait_for_load_state("networkidle", timeout=10_000)
+        except Exception:
+            log.debug("networkidle nicht erreicht, werte trotzdem aus")
+    return found
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _search_stop(page: Page, stop: Stop, timeout_s: float) -> None:
+    """Wie ein Fahrgast: Reiter „Abfahrten“, Name eintippen, passenden Vorschlag wählen, „SUCHEN“.
+
+    Gewählt wird nur ein Vorschlag, der genau dem Namen aus der Konfiguration entspricht
+    (Groß-/Kleinschreibung und Leerzeichen egal); sonst RuntimeError statt falscher Haltestelle.
+    """
+    log.info("%s (%s): keine Tafel aus der Adresse, suche über das Formular", stop.name, stop.id)
+    tab = page.get_by_role("tab", name="Abfahrten", exact=True)
+    if tab.count() and tab.first.is_visible():
+        tab.first.click(timeout=2000)
+    field_ = page.get_by_placeholder("Haltestelle/Ort", exact=True)
+    if not field_.count():
+        field_ = page.get_by_role("combobox", name="Haltestelle/Ort")
+    if not field_.count():
+        raise RuntimeError("Suchfeld „Haltestelle/Ort“ nicht gefunden")
+    box = field_.first
+    box.click(timeout=2000)
+    box.fill("")
+    box.press_sequentially(stop.name, delay=40)
+
+    wanted = _norm(stop.name)
+    options = page.get_by_role("option")
+    deadline = time.monotonic() + timeout_s
+    offered: list[str] = []
+    while time.monotonic() < deadline:
+        offered = [t.strip() for t in options.all_inner_texts()]
+        for i, text in enumerate(offered):
+            if _norm(text.splitlines()[0] if text else "") == wanted:
+                options.nth(i).click(timeout=2000)
+                log.info("Vorschlag gewählt: %s", text.splitlines()[0])
+                break
+        else:
+            page.wait_for_timeout(250)
+            continue
+        break
+    else:
+        shown = "; ".join(o.splitlines()[0] for o in offered if o)[:200] or "keine"
+        raise RuntimeError(f"kein Vorschlag passt genau zu „{stop.name}“ (Vorschläge: {shown})")
+
+    search = page.get_by_role("button", name=re.compile(r"^\s*suchen\s*$", re.IGNORECASE))
+    if not search.count():
+        raise RuntimeError("Knopf „SUCHEN“ nicht gefunden")
+    search.first.scroll_into_view_if_needed(timeout=2000)
+    search.first.click(timeout=2000)
 
 
 class Collector:
@@ -238,13 +340,25 @@ class Collector:
                 resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                 if resp is not None and resp.status >= 400:
                     raise RuntimeError(f"HTTP {resp.status} beim Laden der Seite")
-                label, board_before = _handle_consent(page, capture, self.cfg.collector.consent_wait_s)
+                cc = self.cfg.collector
+                label, board_before = _handle_consent(page, capture, cc.consent_wait_s)
                 if label and not board_before:
-                    # Die Tafel aus der URL lädt erst nach gespeicherter Einwilligung -> neu laden
+                    # Die Tafel aus der URL lädt teils erst nach gespeicherter Einwilligung -> neu laden
                     page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
                     if _click_consent(page):
                         log.warning("Cookie-Dialog erschien nach dem Neuladen erneut")
-                _wait_for_board(page, capture, self.cfg.collector.page_timeout_s)
+                search_error = None
+                board_wait = cc.page_timeout_s
+                if not _wait_for_board(page, capture, cc.direct_wait_s, idle=False):
+                    try:
+                        _search_stop(page, stop, cc.page_timeout_s)
+                    except Exception as exc:
+                        search_error = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+                        if "crash" in search_error.lower():
+                            raise
+                        log.warning("%s (%s): Suche fehlgeschlagen: %s", stop.name, stop.id, search_error)
+                        board_wait = 0  # es kommt keine Tafel mehr, gleich mit dem Rückfall auswerten
+                _wait_for_board(page, capture, board_wait)
                 page.wait_for_timeout(self.cfg.collector.settle_s * 1000)
             except Exception:
                 if self.debug_dir:
@@ -282,7 +396,7 @@ class Collector:
                 ok,
                 source if ok else None,
                 departures,
-                None if ok else "keine Abfahrten erkannt",
+                None if ok else (search_error or "keine Abfahrten erkannt")[:500],
             )
         finally:
             context.close()
@@ -293,6 +407,9 @@ class Collector:
         base = self.debug_dir / f"{stop.id}_{run_ts:%Y%m%d_%H%M%S}"
         Path(f"{base}_net.json").write_text(
             json.dumps(capture.payloads(), ensure_ascii=False, indent=1), encoding="utf-8"
+        )
+        Path(f"{base}_gate.json").write_text(
+            json.dumps(capture.gate_log(), ensure_ascii=False, indent=1), encoding="utf-8"
         )
         lines = [*capture.hafas_summary(), "", *capture.requests]
         Path(f"{base}_requests.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

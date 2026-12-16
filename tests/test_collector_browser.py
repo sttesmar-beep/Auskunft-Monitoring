@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -85,6 +86,73 @@ const gate = (meth) => fetch('/auskunft/gate?rnd=' + Date.now(),
 })();
 </script></body></html>"""
 
+# Nachbildung der RMV-Auskunft nach dem Serverlauf vom 16.12.2026 (Screenshot): Die Haltestelle aus der
+# Adresse wird NICHT übernommen, das Feld „Haltestelle/Ort“ bleibt leer, die App fragt nur ServerInfo und
+# LocDetails ab (LocDetails hier ohne svcResL). Eine Tafel gibt es erst nach Eingabe, Vorschlag und „SUCHEN“.
+# Im Cookie-Dialog erscheint „Alle bestätigen“ sofort, „Auswahl bestätigen“ erst etwas später.
+SEARCH_HTML = """<!doctype html><html><body>
+<div role="tablist"><button role="tab">Verbindungen</button><button role="tab">Abfahrten</button></div>
+<input id="ort" placeholder="Haltestelle/Ort" autocomplete="off"><ul id="vorschlaege" role="listbox"></ul>
+<button id="suchen" style="text-transform: uppercase">Suchen</button><div id="meldung"></div>
+<div id="tafel"></div><input placeholder="Ort finden">
+<div id="cookies" hidden><p>Cookie Einstellungen</p>
+  <button id="alle">Alle bestätigen</button><button id="auswahl" hidden>Auswahl bestätigen</button></div>
+<script>
+const TAFEL = %s;
+let gewaehlt = null;
+const gate = (meth, extra) => fetch('/auskunft/gate?rnd=' + Date.now(),
+  {method: 'POST', body: JSON.stringify({svcReqL: [Object.assign({meth}, extra || {})]})})
+  .then(r => r.json());
+function speichern(wahl) {
+  localStorage.setItem('consent', wahl);
+  document.getElementById('cookies').hidden = true;
+  if (wahl === 'alle') {
+    const s = document.createElement('script'); s.src = '/matomo.js'; document.body.appendChild(s);
+  }
+}
+document.getElementById('auswahl').onclick = () => speichern('auswahl');
+document.getElementById('alle').onclick = () => speichern('alle');
+gate('ServerInfo').then(() => gate('LocDetails', {req: {locL: [{extId: '936433'}]}}));
+if (!localStorage.getItem('consent')) {
+  setTimeout(() => { document.getElementById('cookies').hidden = false; }, 300);
+  setTimeout(() => { document.getElementById('auswahl').hidden = false; }, 900);
+}
+document.getElementById('ort').addEventListener('input', async (e) => {
+  gewaehlt = null;
+  const res = await gate('LocMatch', {req: {input: {loc: {name: e.target.value}}}});
+  const ul = document.getElementById('vorschlaege'); ul.innerHTML = '';
+  for (const loc of res.svcResL[0].res.match.locL) {
+    const li = document.createElement('li'); li.setAttribute('role', 'option'); li.innerText = loc.name;
+    li.onclick = () => { gewaehlt = loc.extId; e.target.value = loc.name; ul.innerHTML = ''; };
+    ul.appendChild(li);
+  }
+});
+document.getElementById('suchen').onclick = async () => {
+  if (!gewaehlt) { document.getElementById('meldung').innerText = 'Bitte Haltestelle wählen'; return; }
+  await gate('StationBoard', {req: {stbLoc: {extId: gewaehlt}}});
+  document.getElementById('tafel').innerText = TAFEL;
+};
+</script></body></html>"""
+LOC_DETAILS = '{"err": "OK", "hinweis": "Antwort ohne svcResL"}'
+LOC_MATCH = json.dumps(
+    {
+        "svcResL": [
+            {
+                "meth": "LocMatch",
+                "err": "OK",
+                "res": {
+                    "match": {
+                        "locL": [
+                            {"name": "Gießen Oswaldsgarten", "extId": "936400"},
+                            {"name": "Gießen Bahnhof", "extId": "936433"},
+                        ]
+                    }
+                },
+            }
+        ]
+    }
+)
+
 SW_JS = "self.addEventListener('activate', () => { if (navigator.setAppBadge) navigator.setAppBadge(1); });"
 SERVER_INFO = '{"svcResL": [{"meth": "ServerInfo", "err": "OK", "res": {}}]}'
 
@@ -97,8 +165,6 @@ def _hook(
     seen: list[str] | None = None,
     log: dict[str, list[str]] | None = None,
 ) -> Callable[[BrowserContext], None]:
-    import json
-
     tafel = (DATA_DIR / "tafel.txt").read_text(encoding="utf-8")
 
     def note(kind: str, route: Route) -> None:
@@ -120,8 +186,16 @@ def _hook(
         route.fulfill(status=mgate_status, content_type="application/json", body=mgate_body)
 
     def gate(route: Route) -> None:
+        post = route.request.post_data or ""
+        meth = json.loads(post)["svcReqL"][0]["meth"] if post else "?"
         note("gate", route)
-        body = SERVER_INFO if "ServerInfo" in (route.request.post_data or "") else mgate_body
+        note(f"gate_{meth}", route)
+        if meth == "StationBoard":
+            if log is not None:
+                log.setdefault("stb_post", []).append(post)
+            body = mgate_body
+        else:
+            body = {"ServerInfo": SERVER_INFO, "LocDetails": LOC_DETAILS, "LocMatch": LOC_MATCH}[meth]
         route.fulfill(status=mgate_status, content_type="application/json", body=body)
 
     def ballast(route: Route) -> None:
@@ -153,14 +227,22 @@ def _hook(
 def fast_cfg(cfg: Config) -> Iterator[Config]:
     from dataclasses import replace
 
-    yield replace(cfg, collector=replace(cfg.collector, settle_s=0.2, page_timeout_s=8, consent_wait_s=3))
+    yield replace(
+        cfg,
+        collector=replace(cfg.collector, settle_s=0.2, page_timeout_s=8, consent_wait_s=3, direct_wait_s=1),
+    )
 
 
-def _collect(cfg: Config, hook: Callable[[BrowserContext], None], debug: Path | None = None):  # type: ignore[no-untyped-def]
+def _collect(  # type: ignore[no-untyped-def]
+    cfg: Config,
+    hook: Callable[[BrowserContext], None],
+    debug: Path | None = None,
+    stop: Stop = Stop("936433", "Gießen Bahnhof"),  # noqa: B008
+):
     clock = lambda: datetime(2026, 12, 16, 10, 20, tzinfo=TZ)  # noqa: E731
     try:
         with Collector(cfg, debug_dir=debug, context_hook=hook, clock=clock) as c:
-            return c.collect(Stop("936433", "Gießen Bahnhof"))
+            return c.collect(stop)
     except Exception as exc:  # pragma: no cover - nur ohne Browser
         if "Executable doesn't exist" in str(exc):
             pytest.skip("Chromium für Playwright nicht installiert")
@@ -173,7 +255,7 @@ def test_network_capture(fast_cfg: Config, tmp_path: Path) -> None:
     assert res.ok and res.source == "net" and len(res.departures) == 6
     names = sorted(p.name for p in (tmp_path / "debug").iterdir())
     suffixes = sorted(n.rsplit("_", 1)[-1] if not n.endswith(".png") else ".png" for n in names)
-    assert suffixes == [".png", "dom.html", "dom.txt", "net.json", "requests.txt"]
+    assert suffixes == [".png", "dom.html", "dom.txt", "gate.json", "net.json", "requests.txt"]
     requests = next(p for p in (tmp_path / "debug").iterdir() if p.name.endswith("_requests.txt"))
     assert "mgate.exe" in requests.read_text(encoding="utf-8")
 
@@ -209,3 +291,42 @@ def test_dom_fallback(fast_cfg: Config) -> None:
 def test_blocked(fast_cfg: Config) -> None:
     res = _collect(fast_cfg, _hook(403, ""))
     assert not res.ok and res.error and "403" in res.error and res.departures == []
+
+
+def test_search_like_a_passenger(fast_cfg: Config, tmp_path: Path) -> None:
+    """Echte RMV-Auskunft: leeres Feld, Tafel erst nach Name eintippen, Vorschlag wählen, „SUCHEN“."""
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    seen: list[str] = []
+    log: dict[str, list[str]] = {}
+    hook = _hook(200, body, html=SEARCH_HTML, seen=seen, log=log)
+    res = _collect(fast_cfg, hook, debug=tmp_path / "debug")
+    assert res.ok and res.source == "net" and len(res.departures) == 6, (res.error, log)
+    assert seen == []  # nie „Alle bestätigen“ -> keine Webanalyse
+    assert len(log["stb_post"]) == 1 and '"936433"' in log["stb_post"][0]  # richtiger Vorschlag gewählt
+    gate = json.loads(next((tmp_path / "debug").glob("*_gate.json")).read_text(encoding="utf-8"))
+    by_meth = {tuple(e["request_methods"]): e for e in gate}
+    assert by_meth[("LocDetails",)]["response"] == json.loads(LOC_DETAILS)  # auch ohne svcResL
+    assert by_meth[("LocDetails",)]["request"]["svcReqL"][0]["req"]["locL"][0]["extId"] == "936433"
+    assert ("StationBoard",) in by_meth
+    requests = next((tmp_path / "debug").glob("*_requests.txt")).read_text(encoding="utf-8")
+    assert "HAFAS (kein svcResL) <- " in requests and "Anfrage: LocDetails" in requests
+
+
+def test_never_accept_all_cookies(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    """Gibt es nur „Alle bestätigen“, wird nichts geklickt (Entscheidung: nur erforderliche Cookies)."""
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    seen: list[str] = []
+    html = SEARCH_HTML.replace("document.getElementById('auswahl').hidden = false;", "")
+    _collect(fast_cfg, _hook(200, body, html=html, seen=seen))
+    assert seen == []
+    assert "Auswahl bestätigen" in caplog.text and "nicht gefunden" in caplog.text
+
+
+def test_search_without_matching_suggestion(fast_cfg: Config) -> None:
+    """Kein passender Vorschlag: kein falscher Treffer, sondern ein Fehler mit verständlicher Meldung."""
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    log: dict[str, list[str]] = {}
+    hook = _hook(200, body, html=SEARCH_HTML, log=log)
+    res = _collect(fast_cfg, hook, stop=Stop("999999", "Haltestelle 999999 (Name eintragen)"))
+    assert not res.ok and "stb_post" not in log
+    assert res.error and "kein Vorschlag passt genau" in res.error and "Gießen Bahnhof" in res.error

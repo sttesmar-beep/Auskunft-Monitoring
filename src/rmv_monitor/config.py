@@ -72,6 +72,7 @@ class CollectorConfig:
     page_timeout_s: float = 45.0
     settle_s: float = 3.0
     consent_wait_s: float = 8.0
+    direct_wait_s: float = 10.0
 
 
 @dataclass(frozen=True)
