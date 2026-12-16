@@ -8,7 +8,7 @@ from rmv_monitor.config import ConfigError, load_config, mail_config, parse_conf
 
 def test_example_config_loads() -> None:
     cfg = load_config()
-    assert [s.id for s in cfg.stops] == ["936433"]
+    assert [(s.id, s.name) for s in cfg.stops] == [("3011016", "Gießen Bahnhof")]
     assert cfg.schedule.interval_min == 10 and cfg.schedule.start == time(5, 0)
     assert cfg.metrics.horizon_min == 30
 

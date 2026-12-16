@@ -63,7 +63,8 @@ def test_no_outage_for_line_that_never_had_realtime(conn: sqlite3.Connection, cf
 
 
 def test_never_rt_and_low_quote(conn: sqlite3.Connection, cfg: Config) -> None:
-    cfg = replace(cfg, alerts=replace(cfg.alerts, always_on_time_days=0, low_quote_min_trips=5))
+    a = replace(cfg.alerts, always_on_time_days=0, low_quote_min_trips=5, low_quote_threshold=0.85)
+    cfg = replace(cfg, alerts=a)
     last = fill(conn, 6, T0, rt=False, line="Bus X34", op="RMV")
     found = kinds(alerts.evaluate(conn, cfg, last))
     assert "never_rt:line:Bus X34 · RMV" in found
@@ -127,3 +128,91 @@ def test_without_mail_only_logs(
     monkeypatch.setattr(alerts, "evaluate", lambda *_a: [alerts.Finding("k", "collector", "s", "d")])
     assert alerts.run_alerts(conn, cfg, T0, None).new
     assert alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=10), None).empty
+
+
+def board_runs(conn: sqlite3.Connection, stop_id: str, start: datetime, pattern: str) -> datetime:
+    """Messungen nach Muster: R = mit Echtzeit, N = ohne Echtzeit, F = fehlgeschlagen, C = nur Ausfälle."""
+    ts = start
+    for i, kind in enumerate(pattern):
+        ts = start + timedelta(minutes=10 * i)
+        p = ts + timedelta(minutes=5)
+        if kind == "F":
+            db.save_run(conn, RunResult(stop_id, ts, False, None, [], "Timeout"))
+            continue
+        deps = [
+            dep(
+                p,
+                stop_id=stop_id,
+                trip=f"{stop_id}-{i}-{m}",
+                rt_delay=0 if kind == "R" and m == 0 else None,
+                cancelled=kind == "C",
+            )
+            for m in range(3)
+        ]
+        db.save_run(conn, RunResult(stop_id, ts, True, "net", deps))
+    return ts
+
+
+def no_rt_keys(conn: sqlite3.Connection, cfg: Config, now: datetime) -> set[str]:
+    return {k for k in kinds(alerts.evaluate(conn, quiet(cfg), now)) if k.startswith("no_rt")}
+
+
+def test_no_rt_at_stop(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Haltestelle: 3 Messungen in Folge Abfahrten, aber keine einzige mit Prognose."""
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "RRNN")
+    assert no_rt_keys(conn, cfg, last) == set()
+    last = board_runs(conn, stop, last + timedelta(minutes=10), "N")
+    assert no_rt_keys(conn, cfg, last) == {f"no_rt_stop:{stop}"}
+    f = next(f for f in alerts.evaluate(conn, quiet(cfg), last) if f.kind == "no_rt_stop")
+    assert cfg.stops[0].name in f.subject and "3 Messungen" in f.detail and "9 Abfahrten" in f.detail
+    last = board_runs(conn, stop, last + timedelta(minutes=10), "R")  # eine einzige Prognose genügt
+    assert no_rt_keys(conn, cfg, last) == set()
+
+
+def test_no_rt_ignores_failed_and_empty_runs(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Fehlgeschlagene Messungen und Tafeln nur mit Ausfällen zählen weder für noch gegen den Alarm."""
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "NFNCFN")
+    assert no_rt_keys(conn, cfg, last) == {f"no_rt_stop:{stop}"}
+
+
+def test_no_rt_failed_runs_do_not_hide_realtime(conn: sqlite3.Connection, cfg: Config) -> None:
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "RFCFNN")  # zählbar: R, N, N -> die Prognose ist noch im Fenster
+    assert no_rt_keys(conn, cfg, last) == set()
+
+
+def test_no_rt_only_configured_stops_and_switch_off(conn: sqlite3.Connection, cfg: Config) -> None:
+    last = board_runs(conn, "entfernt", T0, "NNNN")
+    assert no_rt_keys(conn, cfg, last) == set()  # nicht (mehr) konfiguriert -> kein Dauer-Alarm
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "NNN")
+    off = replace(cfg, alerts=replace(cfg.alerts, no_rt_stop_runs=0))
+    assert no_rt_keys(conn, off, last) == set()
+
+
+def test_no_rt_all_stops(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Alle Haltestellen gleichzeitig ohne Echtzeit -> Sammelmeldung (Hintergrundsystem?)."""
+    from rmv_monitor.config import Stop
+
+    cfg = replace(cfg, stops=(Stop("A1", "Ä-Halt 'eins'"), Stop("B2", "B-Halt 50%_;")))
+    last = board_runs(conn, "A1", T0, "NNN")
+    board_runs(conn, "B2", T0, "RNN")
+    assert no_rt_keys(conn, cfg, last) == {"no_rt_stop:A1"}
+    last = board_runs(conn, "B2", T0 + timedelta(minutes=30), "N")
+    assert no_rt_keys(conn, cfg, last) == {"no_rt_stop:A1", "no_rt_stop:B2", "no_rt_all"}
+    f = next(f for f in alerts.evaluate(conn, quiet(cfg), last) if f.kind == "no_rt_all")
+    assert "2 Haltestellen" in f.detail
+
+
+def test_no_rt_all_needs_two_stops(conn: sqlite3.Connection, cfg: Config) -> None:
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "NNN")
+    assert "no_rt_all" not in no_rt_keys(conn, cfg, last)  # bei nur einer Haltestelle doppelt gemoppelt
+
+
+def test_low_quote_off_by_default(conn: sqlite3.Connection, cfg: Config) -> None:
+    last = fill(conn, 12, T0, rt=False)
+    assert cfg.alerts.low_quote_threshold == 0
+    assert "low_quote:gesamt" not in kinds(alerts.evaluate(conn, cfg, last))

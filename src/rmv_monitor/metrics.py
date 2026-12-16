@@ -211,5 +211,76 @@ def recent_runs(conn: sqlite3.Connection, since: datetime) -> list[RunStatus]:
     ]
 
 
+@dataclass(frozen=True)
+class StopRun:
+    """Eine Messung einer abgefragten Haltestelle aus Tafel-Sicht.
+
+    Gezählt werden **alle** Abfahrten der Tafel, unabhängig vom Horizont: Frage ist hier nur,
+    ob überhaupt eine Prognose angezeigt wird (läuft das Echtzeitsystem im Hintergrund?).
+    """
+
+    run_id: int
+    stop_id: str
+    run_ts: datetime
+    ok: bool
+    error: str | None
+    departures: int  # nicht ausgefallen
+    with_rt: int
+    cancelled: int
+
+
+def stop_runs(conn: sqlite3.Connection, since: datetime) -> dict[str, list[StopRun]]:
+    """Je abgefragter Haltestelle (stop_id) ihre Messungen seit `since`, älteste zuerst."""
+    rows = conn.execute(
+        """
+        SELECT r.id, r.stop_id, r.run_ts, r.ok, r.error,
+               COALESCE(SUM(CASE WHEN d.cancelled = 0 THEN 1 ELSE 0 END), 0) AS departures,
+               COALESCE(SUM(CASE WHEN d.cancelled = 0 AND d.realtime IS NOT NULL THEN 1 ELSE 0 END), 0)
+                   AS with_rt,
+               COALESCE(SUM(CASE WHEN d.cancelled = 1 THEN 1 ELSE 0 END), 0) AS cancelled
+        FROM runs r LEFT JOIN departures d ON d.run_id = r.id
+        WHERE r.run_ts >= ?
+        GROUP BY r.id
+        ORDER BY r.stop_id, r.run_ts, r.id
+        """,
+        (to_db_ts(since),),
+    ).fetchall()
+    out: dict[str, list[StopRun]] = defaultdict(list)
+    for r in rows:
+        out[r["stop_id"]].append(
+            StopRun(
+                run_id=r["id"],
+                stop_id=r["stop_id"],
+                run_ts=from_db_ts(r["run_ts"]),
+                ok=bool(r["ok"]),
+                error=r["error"],
+                departures=int(r["departures"]),
+                with_rt=int(r["with_rt"]),
+                cancelled=int(r["cancelled"]),
+            )
+        )
+    return dict(out)
+
+
+def counts_for_realtime(run: StopRun) -> bool:
+    """Aussagekräftig für „Echtzeit da?“: Messung gelungen und mindestens eine nicht ausgefallene Abfahrt."""
+    return run.ok and run.departures > 0
+
+
+def stop_status(run: StopRun | None) -> str:
+    """Ampel einer Haltestelle nach ihrer letzten Messung.
+
+    ok = mindestens eine Prognose, no_rt = Abfahrten, aber keine Prognose, no_departures = nur Ausfälle
+    bzw. leere Tafel, failed = Messung fehlgeschlagen, no_data = noch keine Messung.
+    """
+    if run is None:
+        return "no_data"
+    if not run.ok:
+        return "failed"
+    if run.departures == 0:
+        return "no_departures"
+    return "ok" if run.with_rt else "no_rt"
+
+
 def window(now: datetime, days: float) -> tuple[datetime, datetime]:
     return now - timedelta(days=days), now + timedelta(seconds=1)

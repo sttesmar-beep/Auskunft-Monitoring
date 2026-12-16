@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 
 KIND_LABELS = {
     "collector": "Erfassung gestört",
+    "no_rt_stop": "Keine Echtzeit an Haltestelle",
+    "no_rt_all": "Keine Echtzeit an allen Haltestellen",
     "outage": "Ausfall Echtzeit",
     "low_quote": "Quote niedrig",
     "never_rt": "Nie Echtzeit (Anbindung fehlt?)",
@@ -62,6 +64,46 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
                 )
             )
 
+    # Haltestelle: in den letzten N aussagekräftigen Messungen Abfahrten, aber keine einzige Prognose.
+    # Fehlgeschlagene Messungen und Tafeln nur mit Ausfällen zählen weder dafür noch dagegen.
+    if a.no_rt_stop_runs > 0:
+        stop_runs = metrics.stop_runs(conn, now - timedelta(days=1))
+        flagged: list[str] = []
+        judged = 0
+        for stop in cfg.stops:  # nur abgefragte Haltestellen, sonst Dauer-Alarm nach dem Entfernen
+            usable = [r for r in stop_runs.get(stop.id, []) if metrics.counts_for_realtime(r)]
+            recent_runs = usable[-a.no_rt_stop_runs :]
+            if len(recent_runs) < a.no_rt_stop_runs:
+                continue
+            judged += 1
+            if any(r.with_rt for r in recent_runs):
+                continue
+            flagged.append(stop.name)
+            findings.append(
+                Finding(
+                    key=f"no_rt_stop:{stop.id}",
+                    kind="no_rt_stop",
+                    subject=f"{stop.name} ({stop.id})",
+                    detail=(
+                        f"{len(recent_runs)} Messungen in Folge keine einzige Prognose "
+                        f"({sum(r.departures for r in recent_runs)} Abfahrten, "
+                        f"seit {recent_runs[0].run_ts.astimezone(cfg.tz):%d.%m. %H:%M})"
+                    ),
+                )
+            )
+        if len(cfg.stops) >= 2 and judged == len(cfg.stops) and len(flagged) == judged:
+            findings.append(
+                Finding(
+                    key="no_rt_all",
+                    kind="no_rt_all",
+                    subject="alle Haltestellen",
+                    detail=(
+                        f"an allen {judged} Haltestellen keine Prognose – Echtzeitsystem im Hintergrund "
+                        "prüfen"
+                    ),
+                )
+            )
+
     # Plötzlicher Ausfall: sonst ≥ X % Quote, in den letzten N Messungen 0 %
     since = now - timedelta(days=a.outage_baseline_days)
     for dim in ("operator", "line"):
@@ -94,7 +136,11 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
     # Gesamtquote niedrig
     recent = metrics.trip_states(conn, now - timedelta(minutes=a.low_quote_window_min), now, h)
     total = metrics.overall(recent)
-    if total.eligible >= a.low_quote_min_trips and (total.quote or 0) < a.low_quote_threshold:
+    if (
+        a.low_quote_threshold > 0
+        and total.eligible >= a.low_quote_min_trips
+        and (total.quote or 0) < a.low_quote_threshold
+    ):
         findings.append(
             Finding(
                 key="low_quote:gesamt",

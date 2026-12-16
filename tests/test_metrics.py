@@ -107,3 +107,26 @@ def test_run_measurements(conn: sqlite3.Connection) -> None:
 def test_db_timestamps_roundtrip() -> None:
     ts = datetime(2026, 3, 29, 3, 30, tzinfo=TZ)  # nach Zeitumstellung
     assert db.from_db_ts(db.to_db_ts(ts)) == ts
+
+
+def test_stop_runs_and_status(conn: sqlite3.Connection) -> None:
+    """Tafel-Sicht je Messung: alle Abfahrten, unabhängig vom Horizont; Ampel je Haltestelle."""
+    far = T0 + timedelta(minutes=90)  # außerhalb des Horizonts, zählt hier trotzdem
+    save(conn, T0, [dep(far, trip="A", rt_delay=2), dep(far, trip="B", rt_delay=None)], stop_id="S'1")
+    save(conn, T0 + timedelta(minutes=10), [dep(far, trip="C", rt_delay=None)], stop_id="S'1")
+    db.save_run(conn, RunResult("S%2", T0, False, None, [], "HTTP 403"))
+    save(conn, T0, [dep(far, trip="D", cancelled=True, rt_delay=None)], stop_id="S_3")
+    save(conn, T0 - timedelta(days=2), [dep(far, trip="E")], stop_id="alt")
+
+    runs = metrics.stop_runs(conn, T0 - timedelta(hours=1))
+    assert sorted(runs) == ["S%2", "S'1", "S_3"]  # „alt“ liegt vor dem Zeitraum
+    first, second = runs["S'1"]
+    assert (first.departures, first.with_rt, first.cancelled) == (2, 1, 0)
+    assert (second.departures, second.with_rt) == (1, 0) and second.run_ts > first.run_ts
+    assert runs["S%2"][0].error == "HTTP 403" and not runs["S%2"][0].ok
+    assert (runs["S_3"][0].departures, runs["S_3"][0].cancelled) == (0, 1)
+
+    status = {k: metrics.stop_status(v[-1]) for k, v in runs.items()}
+    assert status == {"S'1": "no_rt", "S%2": "failed", "S_3": "no_departures"}
+    assert metrics.stop_status(runs["S'1"][0]) == "ok"
+    assert metrics.stop_status(None) == "no_data"

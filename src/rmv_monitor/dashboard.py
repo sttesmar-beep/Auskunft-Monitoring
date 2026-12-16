@@ -5,6 +5,7 @@ Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -30,6 +31,35 @@ def _rows(rows: list[metrics.QuoteRow], key_title: str) -> list[dict[str, Any]]:
         }
         for r in rows
     ]
+
+
+STATUS_LABELS = {
+    "ok": "🟢 Echtzeit",
+    "no_rt": "🔴 keine Echtzeit",
+    "no_departures": "⚪ keine Abfahrten",
+    "failed": "⚪ Messung gestört",
+    "no_data": "⚪ noch keine Messung",
+}
+
+
+def stop_lights(conn: sqlite3.Connection, cfg: config.Config, now: datetime) -> list[dict[str, Any]]:
+    """Ampel je abgefragter Haltestelle nach ihrer letzten Messung (24 h), Reihenfolge wie Konfiguration."""
+    runs = metrics.stop_runs(conn, now - timedelta(days=1))
+    rows = []
+    for stop in cfg.stops:
+        stop_runs = runs.get(stop.id) or []
+        last = stop_runs[-1] if stop_runs else None
+        rows.append(
+            {
+                "Status": STATUS_LABELS[metrics.stop_status(last)],
+                "Haltestelle": stop.name,
+                "Letzte Messung": last.run_ts.astimezone(cfg.tz).strftime("%d.%m. %H:%M") if last else "",
+                "Abfahrten": last.departures if last else None,
+                "mit Echtzeit": last.with_rt if last else None,
+                "Hinweis": (last.error or "") if last else "",
+            }
+        )
+    return rows
 
 
 def main() -> None:
@@ -72,8 +102,16 @@ def main() -> None:
             s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in chosen
         ]
         active = alerts.active_alerts(conn)
+        lights = stop_lights(conn, cfg, datetime.now(tz))
         runs = metrics.recent_runs(conn, datetime.now(tz) - timedelta(hours=24))
         last = db.last_run_ts(conn)
+
+    st.subheader("Echtzeit je Haltestelle (letzte Messung)")
+    st.dataframe(lights, hide_index=True, use_container_width=True)
+    st.caption(
+        "🟢 mindestens eine Abfahrt mit Prognose · 🔴 Abfahrten, aber keine einzige Prognose · "
+        "⚪ keine Aussage möglich. Gezählt wird die ganze Tafel."
+    )
 
     total = metrics.overall(states)
     c1, c2, c3, c4 = st.columns(4)

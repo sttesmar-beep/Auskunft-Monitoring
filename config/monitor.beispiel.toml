@@ -7,12 +7,15 @@ timezone = "Europe/Berlin"
 # Beliebig viele Haltestellen: je Eintrag HAFAS-ID und Name.
 # Der Name muss GENAU so geschrieben sein wie im Vorschlag der RMV-Auskunft (Feld „Haltestelle/Ort“):
 # Der Collector tippt ihn ein und wählt nur einen Vorschlag mit genau diesem Namen.
+# Neue Haltestelle: Name eintragen, als ID vorerst irgendeine Zahl. Die erste Messung meldet im Protokoll
+# „Tafel kam für HAFAS-ID …, konfiguriert ist ID …“ – diese HAFAS-ID dann hier eintragen.
+# Die ID ist der Schlüssel in Datenbank und Dashboard; später nicht mehr ändern.
 [[stops]]
-id = "936433"
+id = "3011016"
 name = "Gießen Bahnhof"
 
 # [[stops]]
-# id = "3000010"            # ID bitte in der Web-App prüfen
+# id = "0"                  # vorläufig, richtige ID steht nach der ersten Messung im Protokoll
 # name = "Frankfurt (Main) Hauptbahnhof"
 
 [schedule]
@@ -30,7 +33,7 @@ outage_baseline_quote = 0.80     # „Ausfall“: Linie/Betreiber hat sonst mind
 outage_baseline_days = 7         # … im Zeitraum von N Tagen …
 outage_baseline_min_trips = 10   # … bei mindestens so vielen Fahrten …
 outage_consecutive_runs = 3      # … und hat in N Messungen in Folge keine Prognose
-low_quote_threshold = 0.85       # „Quote niedrig“: Gesamtquote unter dieser Schwelle …
+low_quote_threshold = 0          # „Quote niedrig“: Gesamtquote unter dieser Schwelle (0 = aus, z. B. 0.6) …
 low_quote_window_min = 60        # … in den letzten N Minuten …
 low_quote_min_trips = 20         # … bei mindestens so vielen Fahrten
 never_rt_days = 3                # „Nie Echtzeit“: Linie seit N Tagen ohne Prognose …
@@ -38,6 +41,8 @@ never_rt_min_trips = 10          # … bei mindestens so vielen Fahrten
 always_on_time_days = 3          # „Prognose = Soll“: alle Prognosen 0 min Abweichung (0 = Regel aus)
 always_on_time_min_trips = 20
 collector_failed_runs = 3        # „Erfassung gestört“: N Messungen einer Haltestelle in Folge fehlgeschlagen
+no_rt_stop_runs = 3              # „Keine Echtzeit an Haltestelle“: N Messungen in Folge Abfahrten, aber
+                                 # keine einzige Prognose (0 = aus); alle Haltestellen betroffen -> Sammelmeldung
 reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
 
 [collector]

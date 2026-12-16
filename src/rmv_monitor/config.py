@@ -55,7 +55,7 @@ class AlertConfig:
     outage_baseline_days: int = 7
     outage_baseline_min_trips: int = 10
     outage_consecutive_runs: int = 3
-    low_quote_threshold: float = 0.85
+    low_quote_threshold: float = 0.0  # 0 = Regel aus
     low_quote_window_min: int = 60
     low_quote_min_trips: int = 20
     never_rt_days: int = 3
@@ -63,6 +63,7 @@ class AlertConfig:
     always_on_time_days: int = 3
     always_on_time_min_trips: int = 20
     collector_failed_runs: int = 3
+    no_rt_stop_runs: int = 3  # 0 = Regel aus
     reminder_hours: int = 24
 
 
