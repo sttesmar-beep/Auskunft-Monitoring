@@ -11,8 +11,8 @@ credentials*.json
 secrets*/
 
 # Laufzeitdaten, Sicherungen, Exporte
-daten/
-backups/
+/daten/
+/backups/
 *.tar.gz
 *.log
 
@@ -34,4 +34,4 @@ coverage/
 .vscode/
 
 # Debug-Mitschnitte
-debug/
+/debug/

@@ -1,0 +1,50 @@
+{
+  "ver": "1.59",
+  "lang": "deu",
+  "svcResL": [
+    {
+      "meth": "ServerInfo",
+      "err": "OK",
+      "res": {}
+    },
+    {
+      "meth": "StationBoard",
+      "err": "OK",
+      "res": {
+        "common": {
+          "locL": [
+            {"lid": "A=1@L=936433@", "name": "Gießen Bahnhof", "extId": "936433"},
+            {"lid": "A=1@L=936400@", "name": "Gießen Friedrichstraße", "extId": "936400"}
+          ],
+          "prodL": [
+            {"name": "Bus X34", "nameS": "X34", "oprX": 0, "prodCtx": {"name": "Bus X34"}},
+            {"name": "RB 41", "nameS": "41", "oprX": 1},
+            {"name": "Bus 1", "nameS": "1", "oprX": 2},
+            {"name": "Bus 10", "nameS": "10"}
+          ],
+          "opL": [
+            {"name": "Regionalverkehr \"Mittelhessen\" GmbH & Co. KG"},
+            {"name": "DB Regio AG, Region Hessen"},
+            {"name": "Stadtwerke Gießen (SWG); 50% _Test_"}
+          ]
+        },
+        "jnyL": [
+          {"jid": "1|111|0|80|16122026", "date": "20261216", "prodX": 0, "dirTxt": "Wetzlar  Bahnhof",
+           "stbStop": {"locX": 0, "dTimeS": "103300"}},
+          {"jid": "1|222|0|80|16122026", "date": "20261216", "prodX": 1, "dirTxt": "Frankfurt (Main) Hbf",
+           "stbStop": {"locX": 0, "dTimeS": "102300", "dTimeR": "102500"}},
+          {"jid": "1|333|0|80|16122026", "date": "20261216", "prodX": 2, "dirTxt": "Klinikum",
+           "stbStop": {"locX": 1, "dTimeS": "102700", "dTimeR": "102700"}},
+          {"jid": "1|444|0|80|16122026", "date": "20261216", "prodX": 3, "dirTxt": "Lahnstraße",
+           "stbStop": {"locX": 0, "dTimeS": "103900", "dTimeR": "104100", "dCncl": true}},
+          {"jid": "1|555|0|80|16122026", "date": "20261216", "prodX": 2, "dirTxt": "Nachtbus 'Ö'",
+           "stbStop": {"locX": 0, "dTimeS": "01001500", "dTimeR": "01001800"}},
+          {"jid": "", "date": "kaputt", "prodX": 2, "dirTxt": "ohne Datum",
+           "stbStop": {"locX": 0, "dTimeS": "103000"}},
+          {"jid": "1|666|0|80|16122026", "date": "20261216", "prodX": 99, "dirTxt": "unbekanntes Produkt",
+           "stbStop": {"locX": 7, "dTimeS": "235900", "dTimeR": "240100"}}
+        ]
+      }
+    }
+  ]
+}

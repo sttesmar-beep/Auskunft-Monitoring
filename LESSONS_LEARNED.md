@@ -34,3 +34,4 @@ Neue Erkenntnisse am Projektende unten ergänzen (Datum, Projekt, Lehre).
 
 ## Neue Erkenntnisse
 <!-- Datum · Projekt · Lehre -->
+- 2026-12-16 · RMV-Monitor · Das Muster `daten/` aus der Vorlagen-`.gitignore` schloss auch `tests/daten/` aus; lokal grün, CI rot. → Ignore-Muster für Laufzeitordner auf den Hauptordner beschränken (`/daten/`) und die Prüfung vor dem Push in einem sauberen Klon laufen lassen. Auch in der Vorlage ändern.
