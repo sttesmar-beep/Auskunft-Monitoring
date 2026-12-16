@@ -72,26 +72,37 @@ def _has_table(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
+def _can_delete(conn: sqlite3.Connection) -> bool:
+    """Spalte `deleted` vorhanden? Fehlt bei älterem Schema, wenn die Datenbank nur lesend geöffnet ist
+    (Prüfung beim Update vor dem Umschalten) – dann gibt es auch noch keine gelöschten Haltestellen."""
+    return any(r[1] == "deleted" for r in conn.execute("PRAGMA table_info(stops)"))
+
+
 def list_stops(conn: sqlite3.Connection) -> list[StopEntry]:
     """Alle (nicht gelöschten) Haltestellen in Anlage-Reihenfolge."""
     if not _has_table(conn):
         return []
-    rows = conn.execute(
-        "SELECT id, name, hafas_id, active, note FROM stops WHERE deleted = 0 ORDER BY id"
-    ).fetchall()
-    return [_entry(r) for r in rows]
+    if _can_delete(conn):
+        sql = "SELECT id, name, hafas_id, active, note FROM stops WHERE deleted = 0 ORDER BY id"
+    else:
+        sql = "SELECT id, name, hafas_id, active, note FROM stops ORDER BY id"
+    return [_entry(r) for r in conn.execute(sql).fetchall()]
 
 
 def get(conn: sqlite3.Connection, rowid: int) -> StopEntry:
-    r = conn.execute(
-        "SELECT id, name, hafas_id, active, note FROM stops WHERE id = ? AND deleted = 0", (rowid,)
-    ).fetchone()
+    if _can_delete(conn):
+        sql = "SELECT id, name, hafas_id, active, note FROM stops WHERE id = ? AND deleted = 0"
+    else:
+        sql = "SELECT id, name, hafas_id, active, note FROM stops WHERE id = ?"
+    r = conn.execute(sql, (rowid,)).fetchone()
     if r is None:
         raise StopError("Diese Haltestelle gibt es nicht (mehr).")
     return _entry(r)
 
 
 def _is_deleted(conn: sqlite3.Connection, rowid: int) -> bool:
+    if not _can_delete(conn):
+        return False
     r = conn.execute("SELECT deleted FROM stops WHERE id = ?", (rowid,)).fetchone()
     return bool(r and r["deleted"])
 
