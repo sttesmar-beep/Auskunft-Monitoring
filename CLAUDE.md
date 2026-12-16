@@ -68,7 +68,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 ## Dieses Projekt
 - Zweck: Automatisch prüfen, ob die RMV-Auskunft (Web-App rmv.de) Echtzeitprognosen anzeigt (Endkundensicht);
   Echtzeitquote je Haltestelle/Linie/Betreiber, Alarme bei Ausfall/fehlender Anbindung. Details: `KONZEPT.md`.
-- Nutzer: internes Team; Dashboard ohne eigene Anmeldung, nur über den vorhandenen Reverse-Proxy (Schutz dort klären).
+- Nutzer: internes Team; Dashboard ohne eigene Anmeldung, über Traefik mit Passwort (`tools/zugang.sh`,
+  `https://<server>/rmv-monitor`, siehe `docs/betrieb.md`).
 - Technik: Python 3.12, Playwright/Chromium, SQLite, Streamlit; Docker Compose (`collector`, `dashboard`); uv + `uv.lock`.
 - Sprache der Namen im Code: Englisch (Texte, Logs, Doku: Deutsch).
 - Prüfbefehle (lokal = CI): `tools/pruefen.sh` (ruff format --check, ruff check, mypy, pytest);

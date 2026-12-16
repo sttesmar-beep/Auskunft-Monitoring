@@ -35,10 +35,11 @@ services:
     <<: *common
     command: ["rmv-monitor-dashboard"]
     ports:
-      # nur lokal; von außen über den vorhandenen Reverse-Proxy (HTTPS)
+      # nur lokal; von außen über Traefik mit Passwort: /etc/rmv-monitor/compose.override.yaml
+      # (anlegen mit tools/zugang.sh, siehe docs/betrieb.md)
       - "127.0.0.1:${RMV_MONITOR_DASHBOARD_PORT:-8502}:8501"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)"]
+      test: ["CMD", "python", "-m", "rmv_monitor.web"]  # kennt den Basispfad (RMV_MONITOR_BASE_PATH)
       interval: 1m
       timeout: 10s
       start_period: 30s

@@ -25,7 +25,13 @@ bauen() {
   docker build -f "${RMV_MONITOR_DOCKERFILE:-$REPO_DIR/Dockerfile}" ${RMV_MONITOR_BUILD_ARGS:-} "$@"
 }
 
-compose() { docker compose --project-directory "$REPO_DIR" -f "$REPO_DIR/compose.yaml" "$@"; }
+# Zusatzdatei auf dem Server (Traefik-Anbindung, Passwort-Hash): nur dort, nie im Repository
+OVERRIDE_FILE="$ETC_DIR/compose.override.yaml"
+compose() {
+  local files=(-f "$REPO_DIR/compose.yaml")
+  [[ -f "$OVERRIDE_FILE" ]] && files+=(-f "$OVERRIDE_FILE")
+  docker compose --project-directory "$REPO_DIR" "${files[@]}" "$@"
+}
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 

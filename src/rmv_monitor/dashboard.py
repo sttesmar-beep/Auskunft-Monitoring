@@ -225,16 +225,9 @@ def run() -> None:
 
     from streamlit.web import cli as stcli
 
-    sys.argv = [
-        "streamlit",
-        "run",
-        __file__,
-        "--server.address=0.0.0.0",
-        "--server.port=8501",
-        "--server.headless=true",
-        "--browser.gatherUsageStats=false",
-        "--client.toolbarMode=viewer",
-    ]
+    from rmv_monitor.web import streamlit_args
+
+    sys.argv = ["streamlit", "run", __file__, *streamlit_args()]
     sys.exit(stcli.main())
 
 

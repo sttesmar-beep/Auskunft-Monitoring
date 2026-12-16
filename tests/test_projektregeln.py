@@ -52,3 +52,18 @@ def test_cookie_dialog_never_accepts_all() -> None:
     labels = [CONSENT_BUTTON, *CONSENT_FALLBACKS]
     assert CONSENT_BUTTON == "Auswahl bestätigen"
     assert not [x for x in labels if "alle" in x.casefold() or "akzept" in x.casefold()]
+
+
+def test_no_password_hashes_in_repo() -> None:
+    """Passwort-Hashes (bcrypt/apr1) gehören nach /etc/rmv-monitor, nie ins Repository."""
+    pattern = re.compile(r"\$\$?2[aby]\$\$?\d\d\$\$?[./A-Za-z0-9]{20,}|\$apr1\$")
+    skip = {".git", ".venv", "__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", "daten"}
+    offenders = [
+        str(p.relative_to(ROOT))
+        for p in ROOT.rglob("*")
+        if p.is_file()
+        and not skip & set(p.relative_to(ROOT).parts)
+        and p.suffix in {".py", ".sh", ".yaml", ".yml", ".toml", ".md", ".env", ".beispiel", ""}
+        and pattern.search(p.read_text("utf-8", errors="ignore"))
+    ]
+    assert offenders == []

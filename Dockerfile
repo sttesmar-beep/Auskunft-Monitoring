@@ -29,7 +29,7 @@ RUN uv sync --frozen --no-editable
 COPY tests ./tests
 COPY config ./config
 COPY tools ./tools
-COPY Dockerfile .env.beispiel ./
+COPY Dockerfile compose.yaml .env.beispiel ./
 RUN chown -R pwuser:pwuser /app
 USER pwuser
 CMD ["tools/pruefen.sh"]

@@ -76,6 +76,34 @@ sudo docker compose exec collector rmv-monitor alerts --dry-run
 cat /var/lib/rmv-monitor/sicherungen/letzter-status
 ```
 
+## Dashboard von außen (Traefik, HTTPS, Passwort)
+Adresse: `https://srv1454264.hstgr.cloud/rmv-monitor` – der Browser fragt nach Benutzer und Passwort.
+Traefik (läuft bereits auf dem Server) leitet weiter, prüft das Passwort (bcrypt-Hash) und bremst
+Rateversuche je IP-Adresse. Die Einstellungen stehen nur auf dem Server in
+`/etc/rmv-monitor/compose.override.yaml` (chmod 600, enthält den Hash, nie ins Repository).
+
+Einrichten oder Passwort ändern (fragt das Passwort verdeckt ab, mindestens 12 Zeichen):
+```bash
+cd /opt/rmv-monitor && sudo tools/zugang.sh team srv1454264.hstgr.cloud
+```
+Übernehmen:
+```bash
+cd /opt/rmv-monitor && sudo tools/update.sh
+```
+Ohne Traefik (z. B. zur Fehlersuche) per SSH-Tunnel vom eigenen Rechner, dann `http://localhost:8502/rmv-monitor/`:
+```bash
+ssh -L 8502:127.0.0.1:8502 root@187.124.22.36
+```
+**Wichtig:** `tools/update.sh` und `tools/einrichten.sh` nehmen die Zusatzdatei automatisch mit.
+Wer Container von Hand startet, muss sie angeben, sonst ist das Dashboard nicht mehr über Traefik erreichbar:
+```bash
+cd /opt/rmv-monitor && sudo docker compose -f compose.yaml -f /etc/rmv-monitor/compose.override.yaml up -d
+```
+Zugang wieder abschalten (Dashboard nur noch per SSH-Tunnel):
+```bash
+sudo rm /etc/rmv-monitor/compose.override.yaml && cd /opt/rmv-monitor && sudo docker compose up -d
+```
+
 ## Update
 Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten
 Daten inkl. Live-Abruf einer Haltestelle → Umschalten → Gesundheitsprüfung. Bei jedem Fehler automatischer Rücksprung
