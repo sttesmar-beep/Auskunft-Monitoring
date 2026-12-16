@@ -1,0 +1,110 @@
+"""Messschleife: im Takt messen, nur in der Betriebszeit, danach Alarmregeln prüfen."""
+
+from __future__ import annotations
+
+import logging
+import signal
+import threading
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from rmv_monitor import alerts, config, db
+from rmv_monitor.collector import Collector
+from rmv_monitor.config import Config, Schedule, Stop
+from rmv_monitor.mailer import send_mail
+
+log = logging.getLogger(__name__)
+
+
+def in_operating_hours(schedule: Schedule, now: datetime) -> bool:
+    if now.isoweekday() not in schedule.weekdays:
+        return False
+    t = now.time()
+    if schedule.start <= schedule.end:
+        return schedule.start <= t <= schedule.end
+    return t >= schedule.start or t <= schedule.end  # über Mitternacht, z. B. 04:30–01:00
+
+
+def next_tick(now: datetime, interval_min: int) -> datetime:
+    """Nächster Zeitpunkt auf dem Raster (z. B. :00, :10, :20 …) nach `now`."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elapsed = (now - midnight).total_seconds()
+    step = interval_min * 60
+    return midnight + timedelta(seconds=(int(elapsed // step) + 1) * step)
+
+
+def run_cycle(
+    cfg: Config,
+    db_file: Path,
+    stops: tuple[Stop, ...] | None = None,
+    debug_dir: Path | None = None,
+    save: bool = True,
+    stop_event: threading.Event | None = None,
+    collector_factory: Callable[..., AbstractContextManager[Any]] = Collector,
+) -> list[db.RunResult]:
+    results: list[db.RunResult] = []
+    with collector_factory(cfg, debug_dir=debug_dir) as collector:
+        for i, stop in enumerate(stops or cfg.stops):
+            if stop_event and stop_event.is_set():
+                break
+            if i and cfg.schedule.pause_between_stops_s:
+                if stop_event:
+                    stop_event.wait(cfg.schedule.pause_between_stops_s)
+                else:
+                    threading.Event().wait(cfg.schedule.pause_between_stops_s)
+            results.append(collector.collect(stop))
+    if save:
+        with db.opened(db_file) as conn:
+            for r in results:
+                db.save_run(conn, r)
+    ok = sum(r.ok for r in results)
+    log.info(
+        "Messung: %d/%d Haltestellen ok, %d Abfahrten",
+        ok,
+        len(results),
+        sum(len(r.departures) for r in results),
+    )
+    return results
+
+
+def check_alerts(cfg: Config, db_file: Path, now: datetime) -> alerts.Notification:
+    mail_cfg = config.mail_config()
+    send = (lambda s, b: send_mail(mail_cfg, s, b)) if mail_cfg.configured else None
+    with db.opened(db_file) as conn:
+        return alerts.run_alerts(conn, cfg, now, send)
+
+
+def run_forever(stop_event: threading.Event | None = None) -> None:
+    stop_event = stop_event or threading.Event()
+
+    def _stop(signum: int, _frame: object) -> None:
+        log.info("Signal %d empfangen, beende nach der laufenden Messung", signum)
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    log.info("Messschleife gestartet")
+    while not stop_event.is_set():
+        try:
+            cfg = config.load_config()  # bei jedem Takt neu lesen: Änderungen ohne Neustart
+        except config.ConfigError:
+            log.exception("Konfiguration fehlerhaft, neuer Versuch in 60 s")
+            stop_event.wait(60)
+            continue
+        now = datetime.now(cfg.tz)
+        if in_operating_hours(cfg.schedule, now):
+            try:
+                run_cycle(cfg, config.db_path(), stop_event=stop_event)
+                check_alerts(cfg, config.db_path(), datetime.now(cfg.tz))
+            except Exception:
+                log.exception("Messung fehlgeschlagen")
+        else:
+            log.debug("Außerhalb der Betriebszeit")
+        wait_s = (
+            next_tick(datetime.now(cfg.tz), cfg.schedule.interval_min) - datetime.now(cfg.tz)
+        ).total_seconds()
+        stop_event.wait(max(wait_s, 1))
+    log.info("Messschleife beendet")

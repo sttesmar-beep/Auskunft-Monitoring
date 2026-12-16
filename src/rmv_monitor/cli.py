@@ -1,0 +1,252 @@
+"""Kommandozeile: rmv-monitor <befehl>."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from rmv_monitor import alerts, config, db, metrics
+from rmv_monitor.config import Stop
+from rmv_monitor.hafas import parse_payloads
+from rmv_monitor.logging_setup import setup_logging
+from rmv_monitor.mailer import send_mail
+
+log = logging.getLogger("rmv_monitor")
+
+
+def _stops(cfg: config.Config, ids: list[str] | None) -> tuple[Stop, ...]:
+    if not ids:
+        return cfg.stops
+    return tuple(Stop(i, cfg.stop_name(i)) for i in ids)
+
+
+def cmd_run(_args: argparse.Namespace) -> int:
+    from rmv_monitor.scheduler import run_forever
+
+    run_forever()
+    return 0
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    from rmv_monitor.scheduler import run_cycle
+
+    cfg = config.load_config()
+    results = run_cycle(
+        cfg,
+        config.db_path(),
+        stops=_stops(cfg, args.stops),
+        debug_dir=config.debug_dir() if args.debug else None,
+        save=not args.no_db,
+    )
+    for r in results:
+        with_rt = sum(1 for d in r.departures if d.realtime and not d.cancelled)
+        cancelled = sum(1 for d in r.departures if d.cancelled)
+        log.info(
+            "%s: ok=%s Quelle=%s Abfahrten=%d mit Echtzeit=%d Ausfälle=%d%s",
+            r.stop_id,
+            r.ok,
+            r.source,
+            len(r.departures),
+            with_rt,
+            cancelled,
+            f" Fehler={r.error}" if r.error else "",
+        )
+        if args.verbose:
+            for d in r.departures:
+                log.info(
+                    "  %s %s %-12s %-30s ab %-28s %s%s",
+                    d.planned.strftime("%H:%M"),
+                    d.realtime.strftime("%H:%M") if d.realtime else "  –  ",
+                    d.line,
+                    d.direction[:30],
+                    d.from_stop[:28],
+                    d.operator,
+                    " AUSFALL" if d.cancelled else "",
+                )
+    return 0 if results and all(r.ok for r in results) else 1
+
+
+def cmd_parse_debug(args: argparse.Namespace) -> int:
+    cfg = config.load_config()
+    payloads = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    deps = parse_payloads(payloads if isinstance(payloads, list) else [payloads], args.stop, cfg.tz)
+    for d in deps:
+        log.info(
+            "%s %s %s | %s | ab %s | %s | %s",
+            d.planned.strftime("%d.%m. %H:%M"),
+            d.realtime.strftime("%H:%M") if d.realtime else "–",
+            d.line,
+            d.direction,
+            d.from_stop,
+            d.operator,
+            "AUSFALL" if d.cancelled else "",
+        )
+    log.info("%d Abfahrten erkannt", len(deps))
+    return 0 if deps else 1
+
+
+def cmd_alerts(args: argparse.Namespace) -> int:
+    cfg = config.load_config()
+    now = datetime.now(cfg.tz)
+    if args.dry_run:
+        with db.opened(config.db_path(), readonly=True) as conn:
+            for f in alerts.evaluate(conn, cfg, now):
+                log.info("[%s] %s: %s", alerts.KIND_LABELS.get(f.kind, f.kind), f.subject, f.detail)
+        return 0
+    from rmv_monitor.scheduler import check_alerts
+
+    check_alerts(cfg, config.db_path(), now)
+    return 0
+
+
+def cmd_health(args: argparse.Namespace) -> int:
+    from rmv_monitor.scheduler import in_operating_hours
+
+    cfg = config.load_config()
+    now = datetime.now(cfg.tz)
+    if not in_operating_hours(cfg.schedule, now - timedelta(minutes=cfg.schedule.interval_min * 3)):
+        return 0
+    path = config.db_path()
+    if not path.exists():
+        log.error("Datenbank fehlt: %s", path)
+        return 1
+    with db.opened(path, readonly=True) as conn:
+        last = db.last_run_ts(conn)
+    max_age = timedelta(minutes=args.max_age_min or cfg.schedule.interval_min * 3 + 5)
+    if last is None or now - last > max_age:
+        log.error("Letzte Messung zu alt: %s", last)
+        return 1
+    return 0
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    with db.opened(config.db_path(), readonly=True) as conn:
+        db.backup(conn, target)
+    with db.opened(target, readonly=True) as check:
+        n = check.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+        integrity = check.execute("PRAGMA integrity_check").fetchone()[0]
+    if integrity != "ok":
+        log.error("Sicherung %s fehlerhaft: %s", target, integrity)
+        return 1
+    log.info("Sicherung geschrieben: %s (%d Messungen)", target, n)
+    return 0
+
+
+def cmd_selfcheck(args: argparse.Namespace) -> int:
+    """Prüfung nach einem Update: Konfiguration, Datenbank, Kennzahlen, optional Live-Abruf."""
+    cfg = config.load_config()
+    log.info("Konfiguration ok: %d Haltestellen, Takt %d min", len(cfg.stops), cfg.schedule.interval_min)
+    path = Path(args.db) if args.db else config.db_path()
+    if path.exists():
+        with db.opened(path, readonly=True) as conn:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            if integrity != "ok":
+                log.error("Datenbank beschädigt: %s", integrity)
+                return 1
+            now = datetime.now(cfg.tz)
+            states = metrics.trip_states(conn, now - timedelta(days=1), now, cfg.metrics.horizon_min)
+            total = metrics.overall(states)
+            last = db.last_run_ts(conn)
+            log.info(
+                "Datenbank ok: letzte Messung %s, Quote 24 h %s (%d Fahrten)",
+                f"{last.astimezone(cfg.tz):%d.%m.%Y %H:%M}" if last else "–",
+                "–" if total.quote is None else f"{total.quote:.1%}",
+                total.eligible,
+            )
+    else:
+        log.info("Noch keine Datenbank (%s) – wird beim ersten Lauf angelegt", path)
+    if args.live:
+        from rmv_monitor.scheduler import run_cycle
+
+        results = run_cycle(cfg, path, stops=cfg.stops[:1], save=False)
+        if not results or not results[0].ok:
+            log.error("Live-Abruf fehlgeschlagen: %s", results[0].error if results else "?")
+            return 1
+    return 0
+
+
+def cmd_check_config(_args: argparse.Namespace) -> int:
+    cfg = config.load_config()
+    for s in cfg.stops:
+        log.info("Haltestelle %s: %s", s.id, s.name)
+    m = config.mail_config()
+    log.info("Mail: %s", f"an {len(m.recipients)} Empfänger" if m.configured else "nicht eingerichtet")
+    return 0
+
+
+def cmd_test_mail(_args: argparse.Namespace) -> int:
+    send_mail(
+        config.mail_config(),
+        "[RMV-Monitor] Testmail",
+        "Diese Testmail bestätigt, dass der Mailversand des RMV-Monitors funktioniert.",
+    )
+    return 0
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    """Betriebsmeldung (z. B. fehlgeschlagene Sicherung) per Mail; ohne Mail-Einrichtung nur Protokoll."""
+    m = config.mail_config()
+    if not m.configured:
+        log.warning("Mail nicht eingerichtet – Meldung nur im Protokoll: %s\n%s", args.subject, args.body)
+        return 0
+    send_mail(m, f"[RMV-Monitor] {args.subject}", args.body)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="rmv-monitor", description="RMV Echtzeit-Monitoring")
+    p.add_argument("--log-level", default=None)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run", help="Messschleife (Dienst)").set_defaults(func=cmd_run)
+
+    c = sub.add_parser("collect", help="eine Messung jetzt")
+    c.add_argument("--stops", nargs="+", help="HAFAS-IDs (Standard: alle aus der Konfiguration)")
+    c.add_argument("--debug", action="store_true", help="Mitschnitt, Text, HTML, Screenshot speichern")
+    c.add_argument("--no-db", action="store_true", help="nicht in die Datenbank schreiben")
+    c.add_argument("-v", "--verbose", action="store_true", help="jede Abfahrt ausgeben")
+    c.set_defaults(func=cmd_collect)
+
+    d = sub.add_parser("parse-debug", help="gespeicherte *_net.json auswerten")
+    d.add_argument("file")
+    d.add_argument("--stop", default="0")
+    d.set_defaults(func=cmd_parse_debug)
+
+    a = sub.add_parser("alerts", help="Alarmregeln prüfen und ggf. mailen")
+    a.add_argument("--dry-run", action="store_true", help="nur anzeigen, nichts speichern oder senden")
+    a.set_defaults(func=cmd_alerts)
+
+    h = sub.add_parser("health", help="Gesundheitsprüfung für Docker")
+    h.add_argument("--max-age-min", type=int, default=None)
+    h.set_defaults(func=cmd_health)
+
+    b = sub.add_parser("backup", help="konsistente Sicherung der Datenbank")
+    b.add_argument("target")
+    b.set_defaults(func=cmd_backup)
+
+    s = sub.add_parser("selfcheck", help="Prüfung nach Update")
+    s.add_argument("--db", default=None)
+    s.add_argument("--live", action="store_true", help="zusätzlich eine Haltestelle live abrufen")
+    s.set_defaults(func=cmd_selfcheck)
+
+    sub.add_parser("check-config", help="Konfiguration prüfen").set_defaults(func=cmd_check_config)
+    sub.add_parser("test-mail", help="Testmail senden").set_defaults(func=cmd_test_mail)
+
+    n = sub.add_parser("notify", help="Betriebsmeldung per Mail senden")
+    n.add_argument("subject")
+    n.add_argument("body")
+    n.set_defaults(func=cmd_notify)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    setup_logging(args.log_level)
+    try:
+        return int(args.func(args))
+    except config.ConfigError as exc:
+        log.error("%s", exc)
+        return 2

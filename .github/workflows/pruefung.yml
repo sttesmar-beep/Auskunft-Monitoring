@@ -1,6 +1,5 @@
-# Automatische Prüfung bei jedem Push und Pull Request.
-# PLATZHALTER: Beim Projektstart (PROJEKTSTART.md, Schritt 2) durch die echten Schritte der gewählten Technik ersetzen:
-# Format, Linter, Typprüfung, Tests, Start-/Seitenprüfung.
+# Automatische Prüfung bei jedem Push und Pull Request – dieselben Schritte wie tools/pruefen.sh --docker
+# und wie beim Update auf dem Server (Tests im Prüf-Image als Dienst-Benutzer).
 name: Prüfung
 
 on:
@@ -14,10 +13,38 @@ permissions:
 jobs:
   pruefung:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Noch nicht eingerichtet
-        run: echo "::warning::Prüfung noch nicht eingerichtet – siehe PROJEKTSTART.md, Schritt 2."
+
+      - name: Prüf-Image bauen
+        run: docker build --target test -t rmv-monitor:test .
+
+      - name: Format, Linter, Typprüfung, Tests (als Dienst-Benutzer, mit Chromium)
+        run: docker run --rm --shm-size=512m rmv-monitor:test
+
+      - name: Shell-Skripte prüfen
+        run: shellcheck -x tools/*.sh
+
+      - name: Laufzeit-Image bauen
+        run: docker build --target runtime -t rmv-monitor:latest .
+
+      - name: Startprüfung (Compose, Dashboard erreichbar, Collector-Befehle)
+        run: |
+          set -euo pipefail
+          mkdir -p ci/daten && sudo chown 1001:1001 ci/daten
+          cp config/monitor.beispiel.toml ci/monitor.toml
+          export RMV_MONITOR_DATA_DIR="$PWD/ci/daten" RMV_MONITOR_CONFIG_FILE="$PWD/ci/monitor.toml"
+          export RMV_MONITOR_ENV_FILE="$PWD/ci/fehlt.env"
+          docker compose config -q
+          docker compose up -d dashboard
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8502/_stcore/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8502/ >/dev/null
+          docker compose run --rm --no-deps collector rmv-monitor check-config
+          docker compose run --rm --no-deps collector rmv-monitor selfcheck
+          docker compose down

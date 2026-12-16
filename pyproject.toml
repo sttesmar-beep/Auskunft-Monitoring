@@ -1,0 +1,59 @@
+[project]
+name = "rmv-monitor"
+version = "0.1.0"
+description = "Prüft, ob die RMV-Auskunft (Web-App) Echtzeitprognosen für Abfahrten anzeigt."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # Version muss zum Basis-Image im Dockerfile passen (mcr.microsoft.com/playwright/python:v1.66.0-noble).
+    "playwright==1.66.0",
+    "streamlit>=1.68,<2",
+]
+
+[project.scripts]
+rmv-monitor = "rmv_monitor.cli:main"
+rmv-monitor-dashboard = "rmv_monitor.dashboard:run"
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.14,<1",
+    "mypy>=1.18,<2",
+]
+
+[build-system]
+requires = ["hatchling>=1.25,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rmv_monitor"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "T20", "SIM", "RUF", "DTZ"]
+ignore = [
+    "S101",  # assert in Tests erlaubt
+    "S311",  # random nur für Testdaten
+    "RUF001", "RUF002", "RUF003",  # deutsche Texte mit typografischen Zeichen
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "DTZ"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["streamlit.*", "altair.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["browser: braucht Chromium (Playwright)"]

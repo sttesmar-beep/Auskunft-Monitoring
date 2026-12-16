@@ -1,0 +1,204 @@
+"""Streamlit-Dashboard (nur lesend). Start: rmv-monitor-dashboard bzw. `streamlit run dashboard.py`.
+
+Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+from typing import Any
+
+import altair as alt
+import streamlit as st
+
+from rmv_monitor import alerts, config, db, metrics
+
+
+def _pct(q: float | None) -> str:
+    return "–" if q is None else f"{q * 100:.1f} %".replace(".", ",")
+
+
+def _rows(rows: list[metrics.QuoteRow], key_title: str) -> list[dict[str, Any]]:
+    return [
+        {
+            key_title: r.key,
+            "Echtzeitquote %": None if r.quote is None else round(r.quote * 100, 1),
+            "Fahrten": r.eligible,
+            "mit Echtzeit": r.with_rt,
+            "ohne Echtzeit": r.without_rt,
+            "Ausfälle": r.cancelled,
+        }
+        for r in rows
+    ]
+
+
+def main() -> None:
+    st.set_page_config(page_title="RMV Echtzeit-Monitoring", layout="wide")
+    st.title("RMV Echtzeit-Monitoring")
+    try:
+        cfg = config.load_config()
+    except config.ConfigError as exc:
+        st.error(f"Konfiguration fehlerhaft: {exc}")
+        return
+    path = config.db_path()
+    if not path.exists():
+        st.info("Noch keine Messdaten vorhanden. Der Collector legt die Datenbank beim ersten Lauf an.")
+        return
+
+    tz = cfg.tz
+    today = datetime.now(tz).date()
+    with st.sidebar:
+        st.header("Filter")
+        picked = st.date_input(
+            "Zeitraum (Sollzeit)", (today - timedelta(days=6), today), max_value=today, format="DD.MM.YYYY"
+        )
+        start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
+        stop_names = {s.id: s.name for s in cfg.stops}
+        chosen = st.multiselect(
+            "Abgefragte Haltestellen",
+            list(stop_names),
+            default=list(stop_names),
+            format_func=lambda i: stop_names.get(i, i),
+        )
+        st.caption(
+            "Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten, nur Abfahrten in den "
+            f"nächsten {cfg.metrics.horizon_min} min nach der Messung. Je Fahrt zählt der beste Zustand."
+        )
+    since = datetime.combine(start_d, time.min, tz)
+    until = datetime.combine(end_d + timedelta(days=1), time.min, tz)
+
+    with db.opened(path, readonly=True) as conn:
+        states = [
+            s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in chosen
+        ]
+        active = alerts.active_alerts(conn)
+        runs = metrics.recent_runs(conn, datetime.now(tz) - timedelta(hours=24))
+        last = db.last_run_ts(conn)
+
+    total = metrics.overall(states)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Echtzeitquote", _pct(total.quote))
+    c2.metric("Fahrten", f"{total.eligible:,}".replace(",", "."))
+    c3.metric("ohne Echtzeit", f"{total.without_rt:,}".replace(",", "."))
+    c4.metric("Ausfälle", f"{total.cancelled:,}".replace(",", "."))
+    if last:
+        st.caption(f"Letzte Messung: {last.astimezone(tz):%d.%m.%Y %H:%M}")
+
+    st.subheader("Aktive Alarme")
+    if active:
+        st.dataframe(
+            [
+                {
+                    "Art": alerts.KIND_LABELS.get(a["kind"], a["kind"]),
+                    "Betrifft": a["subject"],
+                    "Details": a["detail"],
+                    "seit": db.from_db_ts(a["first_ts"]).astimezone(tz).strftime("%d.%m. %H:%M"),
+                }
+                for a in active
+            ],
+            hide_index=True,
+            use_container_width=True,
+        )
+    else:
+        st.success("Keine aktiven Alarme.")
+
+    st.subheader("Verlauf der Gesamtquote")
+    bucket = "hour" if (end_d - start_d) <= timedelta(days=1) else "day"
+    series = metrics.timeseries(states, tz, bucket=bucket)
+    if series:
+        data = [
+            {
+                "zeit": b.replace(tzinfo=None).isoformat(),
+                "quote": None if r.quote is None else round(r.quote * 100, 1),
+                "fahrten": r.eligible,
+            }
+            for b, _k, r in series
+        ]
+        fmt = "%d.%m. %H:%M" if bucket == "hour" else "%d.%m."
+        chart = (
+            alt.Chart(alt.Data(values=data))  # type: ignore[no-untyped-call]
+            .mark_line(point=True, strokeWidth=2)
+            .encode(
+                x=alt.X(
+                    "zeit:T",
+                    title=None,
+                    axis=alt.Axis(format=fmt, labelAngle=0, tickCount="day" if bucket == "day" else "hour"),
+                ),
+                y=alt.Y("quote:Q", title="Echtzeitquote %", scale=alt.Scale(domain=[0, 100])),
+                tooltip=[
+                    alt.Tooltip("zeit:T", title="Zeit", format=fmt),
+                    alt.Tooltip("quote:Q", title="Echtzeitquote %"),
+                    alt.Tooltip("fahrten:Q", title="Fahrten"),
+                ],
+            )
+            .properties(height=320)
+        )
+        st.altair_chart(chart, use_container_width=True)
+    else:
+        st.info("Keine Fahrten im gewählten Zeitraum.")
+
+    tab_op, tab_line, tab_stop, tab_runs = st.tabs(["Betreiber", "Linien", "Abfahrtsorte", "Messungen 24 h"])
+    with tab_op:
+        st.dataframe(
+            _rows(metrics.quote_by(states, "operator"), "Betreiber"),
+            hide_index=True,
+            use_container_width=True,
+        )
+    with tab_line:
+        st.dataframe(
+            _rows(metrics.quote_by(states, "line"), "Linie"), hide_index=True, use_container_width=True
+        )
+    with tab_stop:
+        st.dataframe(
+            _rows(metrics.quote_by(states, "stop"), "Abfahrtsort"), hide_index=True, use_container_width=True
+        )
+    with tab_runs:
+        failed = [r for r in runs if not r.ok]
+        st.caption(f"{len(runs)} Messungen, davon {len(failed)} fehlgeschlagen.")
+        st.dataframe(
+            [
+                {
+                    "Zeit": r.run_ts.astimezone(tz).strftime("%d.%m. %H:%M"),
+                    "Haltestelle": cfg.stop_name(r.stop_id),
+                    "ok": r.ok,
+                    "Quelle": r.source or "",
+                    "Abfahrten": r.n_departures,
+                    "Fehler": r.error or "",
+                }
+                for r in reversed(runs)
+            ],
+            hide_index=True,
+            use_container_width=True,
+        )
+
+
+def _is_streamlit() -> bool:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        return get_script_run_ctx() is not None
+    except ImportError:
+        return False
+
+
+def run() -> None:
+    """Einstiegspunkt `rmv-monitor-dashboard`: startet Streamlit mit dieser Datei."""
+    import sys
+
+    from streamlit.web import cli as stcli
+
+    sys.argv = [
+        "streamlit",
+        "run",
+        __file__,
+        "--server.address=0.0.0.0",
+        "--server.port=8501",
+        "--server.headless=true",
+        "--browser.gatherUsageStats=false",
+        "--client.toolbarMode=viewer",
+    ]
+    sys.exit(stcli.main())
+
+
+if _is_streamlit():
+    main()

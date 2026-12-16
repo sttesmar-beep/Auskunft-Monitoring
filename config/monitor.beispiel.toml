@@ -1,0 +1,44 @@
+# RMV-Monitor – fachliche Einstellungen (keine Geheimnisse!).
+# Auf dem Server liegt die echte Datei unter /etc/rmv-monitor/monitor.toml.
+# Änderungen wirken ab dem nächsten Messtakt, ein Neustart ist nicht nötig.
+
+timezone = "Europe/Berlin"
+
+# Beliebig viele Haltestellen: je Eintrag HAFAS-ID (aus der URL ...#!P|SQ!H|<ID>) und ein Anzeigename.
+[[stops]]
+id = "936433"
+name = "Haltestelle 936433 (Name eintragen)"
+
+# [[stops]]
+# id = "3000010"            # ID bitte in der Web-App prüfen
+# name = "Frankfurt (Main) Hauptbahnhof"
+
+[schedule]
+interval_min = 10            # Takt in Minuten, Raster ab Mitternacht (:00, :10, :20 …)
+start = "05:00"              # Betriebszeit (lokale Zeit); über Mitternacht möglich, z. B. "04:30" bis "01:00"
+end = "23:00"
+weekdays = [1, 2, 3, 4, 5, 6, 7]   # 1 = Montag … 7 = Sonntag
+pause_between_stops_s = 5    # Pause zwischen zwei Haltestellen (schont rmv.de)
+
+[metrics]
+horizon_min = 30             # nur Abfahrten in den nächsten N Minuten zählen
+
+[alerts]
+outage_baseline_quote = 0.80     # „Ausfall“: Linie/Betreiber hat sonst mindestens diese Quote …
+outage_baseline_days = 7         # … im Zeitraum von N Tagen …
+outage_baseline_min_trips = 10   # … bei mindestens so vielen Fahrten …
+outage_consecutive_runs = 3      # … und hat in N Messungen in Folge keine Prognose
+low_quote_threshold = 0.85       # „Quote niedrig“: Gesamtquote unter dieser Schwelle …
+low_quote_window_min = 60        # … in den letzten N Minuten …
+low_quote_min_trips = 20         # … bei mindestens so vielen Fahrten
+never_rt_days = 3                # „Nie Echtzeit“: Linie seit N Tagen ohne Prognose …
+never_rt_min_trips = 10          # … bei mindestens so vielen Fahrten
+always_on_time_days = 3          # „Prognose = Soll“: alle Prognosen 0 min Abweichung (0 = Regel aus)
+always_on_time_min_trips = 20
+collector_failed_runs = 3        # „Erfassung gestört“: N Messungen einer Haltestelle in Folge fehlgeschlagen
+reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
+
+[collector]
+board_url = "https://www.rmv.de/auskunft/rmv/app/#!P|SQ!H|{stop_id}"
+page_timeout_s = 45
+settle_s = 3                 # Wartezeit nach dem Laden, bis alle Antworten da sind

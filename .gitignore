@@ -32,3 +32,6 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
+
+# Debug-Mitschnitte
+debug/

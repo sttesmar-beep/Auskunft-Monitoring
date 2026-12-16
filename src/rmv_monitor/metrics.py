@@ -1,0 +1,215 @@
+"""Kennzahlen – an genau einer Stelle berechnet, von Dashboard und Alarmregeln gemeinsam genutzt.
+
+Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten.
+- Gezählt werden nur Beobachtungen, deren Sollzeit 0 … horizon_min Minuten nach der Messung liegt.
+- Je Fahrt (trip_id, Abfahrtsort, Sollzeit) zählt der **beste Zustand** über alle Messungen:
+  Prognose jemals vorhanden → mit Echtzeit. Ausfall jemals gemeldet → ausgefallen (nicht im Nenner).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from rmv_monitor.db import from_db_ts, to_db_ts
+
+UNKNOWN = "(unbekannt)"
+
+
+@dataclass(frozen=True)
+class TripState:
+    trip_id: str
+    from_stop: str
+    planned: datetime
+    stop_id: str
+    line: str
+    direction: str
+    operator: str
+    has_rt: bool
+    cancelled: bool
+    max_abs_delay: int | None
+    source: str
+
+
+@dataclass(frozen=True)
+class QuoteRow:
+    key: str
+    trips: int
+    with_rt: int
+    cancelled: int
+
+    @property
+    def eligible(self) -> int:
+        return self.trips - self.cancelled
+
+    @property
+    def without_rt(self) -> int:
+        return self.eligible - self.with_rt
+
+    @property
+    def quote(self) -> float | None:
+        return self.with_rt / self.eligible if self.eligible else None
+
+
+def line_label(line: str, operator: str) -> str:
+    return f"{line} · {operator}" if operator else line
+
+
+DIMENSIONS: dict[str, Callable[[TripState], str]] = {
+    "stop": lambda s: s.from_stop or s.stop_id,
+    "line": lambda s: line_label(s.line, s.operator),
+    "operator": lambda s: s.operator or UNKNOWN,
+}
+
+
+def trip_states(
+    conn: sqlite3.Connection, since: datetime, until: datetime, horizon_min: int
+) -> list[TripState]:
+    rows = conn.execute(
+        """
+        SELECT trip_id, from_stop, planned,
+               MIN(stop_id) AS stop_id, MAX(line) AS line, MAX(direction) AS direction,
+               MAX(operator) AS operator,
+               MAX(cancelled) AS cancelled,
+               MAX(CASE WHEN realtime IS NOT NULL AND cancelled = 0 THEN 1 ELSE 0 END) AS has_rt,
+               MAX(CASE WHEN realtime IS NOT NULL AND cancelled = 0 THEN ABS(delay_min) END) AS max_abs_delay,
+               MIN(source) AS source
+        FROM departures
+        WHERE run_ts >= ? AND run_ts < ? AND lead_min >= 0 AND lead_min <= ?
+        GROUP BY trip_id, from_stop, planned
+        ORDER BY planned, trip_id, from_stop
+        """,
+        (to_db_ts(since), to_db_ts(until), horizon_min),
+    ).fetchall()
+    return [
+        TripState(
+            trip_id=r["trip_id"],
+            from_stop=r["from_stop"],
+            planned=from_db_ts(r["planned"]),
+            stop_id=r["stop_id"],
+            line=r["line"],
+            direction=r["direction"],
+            operator=r["operator"],
+            has_rt=bool(r["has_rt"]),
+            cancelled=bool(r["cancelled"]),
+            max_abs_delay=r["max_abs_delay"],
+            source=r["source"],
+        )
+        for r in rows
+    ]
+
+
+def summarize(key: str, states: Iterable[TripState]) -> QuoteRow:
+    trips = with_rt = cancelled = 0
+    for s in states:
+        trips += 1
+        if s.cancelled:
+            cancelled += 1
+        elif s.has_rt:
+            with_rt += 1
+    return QuoteRow(key=key, trips=trips, with_rt=with_rt, cancelled=cancelled)
+
+
+def _sort_key(r: QuoteRow) -> tuple[float, str]:
+    return (r.quote if r.quote is not None else 2.0, r.key)
+
+
+def quote_by(states: Iterable[TripState], dimension: str) -> list[QuoteRow]:
+    """Quote je Haltestelle ('stop'), Linie ('line') oder Betreiber ('operator'), schlechteste zuerst."""
+    key_fn = DIMENSIONS[dimension]
+    groups: dict[str, list[TripState]] = defaultdict(list)
+    for s in states:
+        groups[key_fn(s)].append(s)
+    return sorted((summarize(k, v) for k, v in groups.items()), key=_sort_key)
+
+
+def overall(states: Iterable[TripState]) -> QuoteRow:
+    return summarize("gesamt", states)
+
+
+def timeseries(
+    states: Iterable[TripState], tz: ZoneInfo, bucket: str = "day", dimension: str | None = None
+) -> list[tuple[datetime, str, QuoteRow]]:
+    """Quote je Zeitabschnitt (Sollzeit, lokale Zeit); bucket = 'day' oder 'hour'."""
+    key_fn = DIMENSIONS[dimension] if dimension else (lambda _s: "gesamt")
+    groups: dict[tuple[datetime, str], list[TripState]] = defaultdict(list)
+    for s in states:
+        local = s.planned.astimezone(tz)
+        start = local.replace(minute=0, second=0, microsecond=0)
+        if bucket == "day":
+            start = start.replace(hour=0)
+        groups[(start, key_fn(s))].append(s)
+    return [(b, k, summarize(k, v)) for (b, k), v in sorted(groups.items())]
+
+
+@dataclass(frozen=True)
+class RunMeasurement:
+    run_id: int
+    run_ts: datetime
+    eligible: int
+    with_rt: int
+
+
+def run_measurements(
+    conn: sqlite3.Connection, since: datetime, horizon_min: int, dimension: str
+) -> dict[str, list[RunMeasurement]]:
+    """Je Linie/Betreiber die einzelnen Messungen (ohne Fahrt-Zusammenfassung), älteste zuerst.
+
+    Grundlage für den Alarm „plötzlicher Ausfall“ (N aufeinanderfolgende Messungen mit 0 %).
+    """
+    if dimension not in ("line", "operator"):
+        raise ValueError(dimension)
+    rows = conn.execute(
+        """
+        SELECT run_id, run_ts, line, operator,
+               SUM(CASE WHEN cancelled = 0 THEN 1 ELSE 0 END) AS eligible,
+               SUM(CASE WHEN cancelled = 0 AND realtime IS NOT NULL THEN 1 ELSE 0 END) AS with_rt
+        FROM departures
+        WHERE run_ts >= ? AND lead_min >= 0 AND lead_min <= ?
+        GROUP BY run_id, line, operator
+        ORDER BY run_ts, run_id, line, operator
+        """,
+        (to_db_ts(since), horizon_min),
+    ).fetchall()
+    out: dict[str, dict[int, RunMeasurement]] = defaultdict(dict)
+    for r in rows:
+        key = line_label(r["line"], r["operator"]) if dimension == "line" else (r["operator"] or UNKNOWN)
+        prev = out[key].get(r["run_id"])
+        eligible, with_rt = int(r["eligible"]), int(r["with_rt"])
+        if prev:
+            eligible += prev.eligible
+            with_rt += prev.with_rt
+        out[key][r["run_id"]] = RunMeasurement(r["run_id"], from_db_ts(r["run_ts"]), eligible, with_rt)
+    return {k: [m for m in v.values() if m.eligible > 0] for k, v in sorted(out.items())}
+
+
+@dataclass(frozen=True)
+class RunStatus:
+    stop_id: str
+    run_ts: datetime
+    ok: bool
+    source: str | None
+    n_departures: int
+    error: str | None
+
+
+def recent_runs(conn: sqlite3.Connection, since: datetime) -> list[RunStatus]:
+    rows = conn.execute(
+        "SELECT stop_id, run_ts, ok, source, n_departures, error FROM runs WHERE run_ts >= ? "
+        "ORDER BY run_ts, id",
+        (to_db_ts(since),),
+    ).fetchall()
+    return [
+        RunStatus(
+            r["stop_id"], from_db_ts(r["run_ts"]), bool(r["ok"]), r["source"], r["n_departures"], r["error"]
+        )
+        for r in rows
+    ]
+
+
+def window(now: datetime, days: float) -> tuple[datetime, datetime]:
+    return now - timedelta(days=days), now + timedelta(seconds=1)

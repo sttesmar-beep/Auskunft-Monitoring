@@ -1,0 +1,67 @@
+[
+ {
+  "cancelled": false,
+  "delay_min": 2,
+  "direction": "Frankfurt (Main) Hbf",
+  "from_stop": "Gießen Bahnhof",
+  "line": "RB 41",
+  "operator": "",
+  "planned": "2026-12-16T10:23:00+01:00",
+  "realtime": "2026-12-16T10:25:00+01:00",
+  "source": "dom",
+  "stop_id": "936433",
+  "trip_id": "dom:RB 41|Frankfurt (Main) Hbf|2026-12-16T10:23:00+01:00"
+ },
+ {
+  "cancelled": false,
+  "delay_min": 0,
+  "direction": "Klinikum",
+  "from_stop": "Gießen Friedrichstraße",
+  "line": "Bus 1",
+  "operator": "",
+  "planned": "2026-12-16T10:27:00+01:00",
+  "realtime": "2026-12-16T10:27:00+01:00",
+  "source": "dom",
+  "stop_id": "936433",
+  "trip_id": "dom:Bus 1|Klinikum|2026-12-16T10:27:00+01:00"
+ },
+ {
+  "cancelled": false,
+  "delay_min": null,
+  "direction": "Wetzlar Bahnhof",
+  "from_stop": "Gießen Bahnhof",
+  "line": "Bus X34",
+  "operator": "",
+  "planned": "2026-12-16T10:33:00+01:00",
+  "realtime": null,
+  "source": "dom",
+  "stop_id": "936433",
+  "trip_id": "dom:Bus X34|Wetzlar Bahnhof|2026-12-16T10:33:00+01:00"
+ },
+ {
+  "cancelled": true,
+  "delay_min": null,
+  "direction": "Lahnstraße",
+  "from_stop": "Gießen Bahnhof",
+  "line": "Bus 10",
+  "operator": "",
+  "planned": "2026-12-16T10:39:00+01:00",
+  "realtime": null,
+  "source": "dom",
+  "stop_id": "936433",
+  "trip_id": "dom:Bus 10|Lahnstraße|2026-12-16T10:39:00+01:00"
+ },
+ {
+  "cancelled": false,
+  "delay_min": 3,
+  "direction": "Nachtbus 'Ö' \"Spezial\"",
+  "from_stop": "Gießen Bahnhof",
+  "line": "Bus 1",
+  "operator": "",
+  "planned": "2026-12-17T00:15:00+01:00",
+  "realtime": "2026-12-17T00:18:00+01:00",
+  "source": "dom",
+  "stop_id": "936433",
+  "trip_id": "dom:Bus 1|Nachtbus 'Ö' \"Spezial\"|2026-12-17T00:15:00+01:00"
+ }
+]

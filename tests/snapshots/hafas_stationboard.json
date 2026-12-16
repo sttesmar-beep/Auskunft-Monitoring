@@ -1,0 +1,80 @@
+[
+ {
+  "cancelled": false,
+  "delay_min": null,
+  "direction": "Wetzlar Bahnhof",
+  "from_stop": "Gießen Bahnhof",
+  "line": "Bus X34",
+  "operator": "Regionalverkehr \"Mittelhessen\" GmbH & Co. KG",
+  "planned": "2026-12-16T10:33:00+01:00",
+  "realtime": null,
+  "source": "net",
+  "stop_id": "936433",
+  "trip_id": "1|111|0|80|16122026"
+ },
+ {
+  "cancelled": false,
+  "delay_min": 2,
+  "direction": "Frankfurt (Main) Hbf",
+  "from_stop": "Gießen Bahnhof",
+  "line": "RB 41",
+  "operator": "DB Regio AG, Region Hessen",
+  "planned": "2026-12-16T10:23:00+01:00",
+  "realtime": "2026-12-16T10:25:00+01:00",
+  "source": "net",
+  "stop_id": "936433",
+  "trip_id": "1|222|0|80|16122026"
+ },
+ {
+  "cancelled": false,
+  "delay_min": 0,
+  "direction": "Klinikum",
+  "from_stop": "Gießen Friedrichstraße",
+  "line": "Bus 1",
+  "operator": "Stadtwerke Gießen (SWG); 50% _Test_",
+  "planned": "2026-12-16T10:27:00+01:00",
+  "realtime": "2026-12-16T10:27:00+01:00",
+  "source": "net",
+  "stop_id": "936433",
+  "trip_id": "1|333|0|80|16122026"
+ },
+ {
+  "cancelled": true,
+  "delay_min": null,
+  "direction": "Lahnstraße",
+  "from_stop": "Gießen Bahnhof",
+  "line": "Bus 10",
+  "operator": "",
+  "planned": "2026-12-16T10:39:00+01:00",
+  "realtime": null,
+  "source": "net",
+  "stop_id": "936433",
+  "trip_id": "1|444|0|80|16122026"
+ },
+ {
+  "cancelled": false,
+  "delay_min": 3,
+  "direction": "Nachtbus 'Ö'",
+  "from_stop": "Gießen Bahnhof",
+  "line": "Bus 1",
+  "operator": "Stadtwerke Gießen (SWG); 50% _Test_",
+  "planned": "2026-12-17T00:15:00+01:00",
+  "realtime": "2026-12-17T00:18:00+01:00",
+  "source": "net",
+  "stop_id": "936433",
+  "trip_id": "1|555|0|80|16122026"
+ },
+ {
+  "cancelled": false,
+  "delay_min": 2,
+  "direction": "unbekanntes Produkt",
+  "from_stop": "",
+  "line": "?",
+  "operator": "",
+  "planned": "2026-12-16T23:59:00+01:00",
+  "realtime": "2026-12-17T00:01:00+01:00",
+  "source": "net",
+  "stop_id": "936433",
+  "trip_id": "1|666|0|80|16122026"
+ }
+]

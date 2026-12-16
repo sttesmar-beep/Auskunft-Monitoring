@@ -1,0 +1,177 @@
+"""SQLite-Speicher. Zeiten werden in UTC als 'YYYY-MM-DDTHH:MM:SSZ' abgelegt (sortier- und vergleichbar)."""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from rmv_monitor.models import Departure
+
+log = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 1
+
+_MIGRATIONS: dict[int, str] = {
+    1: """
+    CREATE TABLE runs (
+        id           INTEGER PRIMARY KEY,
+        run_ts       TEXT NOT NULL,
+        stop_id      TEXT NOT NULL,
+        source       TEXT,
+        ok           INTEGER NOT NULL,
+        n_departures INTEGER NOT NULL DEFAULT 0,
+        error        TEXT,
+        duration_s   REAL
+    );
+    CREATE INDEX runs_ts ON runs(run_ts);
+    CREATE TABLE departures (
+        id         INTEGER PRIMARY KEY,
+        run_id     INTEGER NOT NULL REFERENCES runs(id),
+        run_ts     TEXT NOT NULL,
+        stop_id    TEXT NOT NULL,
+        from_stop  TEXT NOT NULL,
+        line       TEXT NOT NULL,
+        direction  TEXT NOT NULL,
+        operator   TEXT NOT NULL,
+        planned    TEXT NOT NULL,
+        realtime   TEXT,
+        cancelled  INTEGER NOT NULL,
+        delay_min  INTEGER,
+        source     TEXT NOT NULL,
+        trip_id    TEXT NOT NULL,
+        lead_min   REAL NOT NULL
+    );
+    CREATE INDEX departures_run_ts ON departures(run_ts);
+    CREATE INDEX departures_trip ON departures(trip_id, from_stop, planned);
+    CREATE TABLE alerts (
+        key           TEXT PRIMARY KEY,
+        kind          TEXT NOT NULL,
+        subject       TEXT NOT NULL,
+        detail        TEXT NOT NULL,
+        first_ts      TEXT NOT NULL,
+        last_seen_ts  TEXT NOT NULL,
+        last_sent_ts  TEXT,
+        resolved_ts   TEXT
+    );
+    """,
+}
+
+
+def to_db_ts(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        raise ValueError("Zeitpunkt ohne Zeitzone")
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def from_db_ts(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def connect(path: Path, readonly: bool = False) -> sqlite3.Connection:
+    if readonly:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=30)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        migrate(conn)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    return conn
+
+
+@contextmanager
+def opened(path: Path, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+    conn = connect(path, readonly=readonly)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(f"Datenbank hat Schema {current}, Programm kennt nur {SCHEMA_VERSION}")
+    for version in range(current + 1, SCHEMA_VERSION + 1):
+        log.info("Datenbank: Schema %d anlegen", version)
+        with conn:
+            conn.executescript(_MIGRATIONS[version])
+            conn.execute(f"PRAGMA user_version = {int(version)}")  # sql-ok: PRAGMA kennt keine Parameter
+
+
+@dataclass(frozen=True)
+class RunResult:
+    stop_id: str
+    run_ts: datetime
+    ok: bool
+    source: str | None
+    departures: list[Departure]
+    error: str | None = None
+    duration_s: float = 0.0
+
+
+def save_run(conn: sqlite3.Connection, result: RunResult) -> int:
+    run_ts = to_db_ts(result.run_ts)
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO runs (run_ts, stop_id, source, ok, n_departures, error, duration_s) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_ts,
+                result.stop_id,
+                result.source,
+                int(result.ok),
+                len(result.departures),
+                result.error,
+                round(result.duration_s, 2),
+            ),
+        )
+        run_id = cur.lastrowid
+        assert run_id is not None
+        conn.executemany(
+            "INSERT INTO departures (run_id, run_ts, stop_id, from_stop, line, direction, operator, planned, "
+            "realtime, cancelled, delay_min, source, trip_id, lead_min) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    run_id,
+                    run_ts,
+                    d.stop_id,
+                    d.from_stop,
+                    d.line,
+                    d.direction,
+                    d.operator,
+                    to_db_ts(d.planned),
+                    to_db_ts(d.realtime) if d.realtime else None,
+                    int(d.cancelled),
+                    d.delay_min,
+                    d.source,
+                    d.trip_id,
+                    round((d.planned - result.run_ts).total_seconds() / 60, 2),
+                )
+                for d in result.departures
+            ],
+        )
+    return run_id
+
+
+def last_run_ts(conn: sqlite3.Connection) -> datetime | None:
+    row = conn.execute("SELECT MAX(run_ts) FROM runs").fetchone()
+    return from_db_ts(row[0]) if row and row[0] else None
+
+
+def backup(conn: sqlite3.Connection, target: Path) -> None:
+    """Konsistente Kopie per SQLite-Backup-API (auch während der Collector schreibt)."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    dest = sqlite3.connect(target)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()

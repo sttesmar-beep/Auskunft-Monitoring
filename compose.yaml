@@ -1,0 +1,45 @@
+# RMV-Monitor: Collector (Messschleife + Alarme) und Dashboard.
+# Start auf dem Server: siehe docs/betrieb.md (tools/einrichten.sh, tools/update.sh).
+name: rmv-monitor
+
+x-common: &common
+  image: rmv-monitor:${RMV_MONITOR_TAG:-latest}
+  restart: unless-stopped
+  init: true
+  env_file:
+    - path: ${RMV_MONITOR_ENV_FILE:-/etc/rmv-monitor/monitor.env}
+      required: false
+  volumes:
+    - ${RMV_MONITOR_DATA_DIR:-/var/lib/rmv-monitor/daten}:/data
+    - ${RMV_MONITOR_CONFIG_FILE:-/etc/rmv-monitor/monitor.toml}:/config/monitor.toml:ro
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "5"}
+
+services:
+  collector:
+    <<: *common
+    build:
+      context: .
+      target: runtime
+    command: ["rmv-monitor", "run"]
+    shm_size: 512m
+    healthcheck:
+      test: ["CMD", "rmv-monitor", "--log-level", "WARNING", "health"]
+      interval: 5m
+      timeout: 30s
+      start_period: 15m
+      retries: 2
+
+  dashboard:
+    <<: *common
+    command: ["rmv-monitor-dashboard"]
+    ports:
+      # nur lokal; von außen über den vorhandenen Reverse-Proxy (HTTPS)
+      - "127.0.0.1:${RMV_MONITOR_DASHBOARD_PORT:-8502}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)"]
+      interval: 1m
+      timeout: 10s
+      start_period: 30s
+      retries: 3

@@ -1,42 +1,148 @@
 # Betrieb
 
-<!-- Beim Projektstart (Schritt 4) ausfüllen. Alle Befehle kopierbar, in Reihenfolge, als root bzw. mit Angabe des Benutzers. -->
+Alle Befehle als root bzw. mit `sudo`, im Programmordner `/opt/rmv-monitor`.
 
 ## Übersicht
 | Was | Wo |
 |---|---|
-| Programmordner | … |
-| Dienst / Benutzer | … |
-| Geheimnisse | `/etc/<projekt>.env` (chmod 600) |
-| Sicherungen | lokal: … · zweiter Ort: … |
-| Protokolle | Update: … · Sicherung: … |
+| Programmordner | `/opt/rmv-monitor` (Git-Klon) |
+| Dienste | Docker Compose, Projekt `rmv-monitor`: `collector`, `dashboard`; Container laufen als `pwuser` (uid 1001), Neustart automatisch |
+| Dashboard | `http://127.0.0.1:8502` – von außen nur über den Reverse-Proxy (HTTPS) |
+| Konfiguration | `/etc/rmv-monitor/monitor.toml` (Haltestellen, Takt, Schwellen; wirkt ab nächstem Takt) |
+| Geheimnisse | `/etc/rmv-monitor/monitor.env` (chmod 600, SMTP) |
+| Daten | `/var/lib/rmv-monitor/daten/monitor.sqlite` (gehört uid 1001) |
+| Sicherungen | lokal: `/var/lib/rmv-monitor/sicherungen/` · zweiter Ort: `ZWEITER_ORT` in `/etc/rmv-monitor/sicherung.conf` |
+| Protokolle | Update: `/var/log/rmv-monitor/update.log` · Sicherung: `/var/log/rmv-monitor/sicherung.log` · Dienste: `docker compose logs` |
+| Zeitpläne | systemd: `rmv-monitor-sicherung.timer` (täglich 02:40), `rmv-monitor-probe.timer` (monatlich am 1., 03:20) |
+
+## Ersteinrichtung
+Voraussetzung: Docker mit Compose-Plugin.
+```bash
+sudo git clone https://github.com/sttesmar-beep/Auskunft-Monitoring.git /opt/rmv-monitor
+```
+```bash
+cd /opt/rmv-monitor
+```
+Solange der Stand noch nicht in `main` ist, den Arbeits-Branch auschecken:
+```bash
+sudo git checkout claude/blissful-sagan-3j99yd
+```
+```bash
+sudo tools/einrichten.sh
+```
+Haltestellen eintragen (HAFAS-ID aus der Web-App-URL `…#!P|SQ!H|<ID>`):
+```bash
+sudo nano /etc/rmv-monitor/monitor.toml
+```
+SMTP-Daten eintragen:
+```bash
+sudo nano /etc/rmv-monitor/monitor.env
+```
+```bash
+sudo docker compose up -d --force-recreate
+```
+```bash
+sudo docker compose run --rm collector rmv-monitor test-mail
+```
+Zweiten Sicherungsort eintragen (Ordner, z. B. NAS-Mount, oder `benutzer@host:/pfad` für rsync):
+```bash
+sudo nano /etc/rmv-monitor/sicherung.conf
+```
+Reverse-Proxy: Ziel `http://127.0.0.1:8502`, WebSockets weiterleiten (Streamlit braucht sie). Beispiel nginx:
+```
+location / {
+    proxy_pass http://127.0.0.1:8502;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+}
+```
 
 ## Zustand prüfen
 ```bash
-# …
+cd /opt/rmv-monitor && sudo docker compose ps
+```
+```bash
+sudo docker compose logs --tail 50 collector
+```
+```bash
+sudo docker compose exec collector rmv-monitor selfcheck
+```
+```bash
+sudo docker compose exec collector rmv-monitor alerts --dry-run
+```
+```bash
+cat /var/lib/rmv-monitor/sicherungen/letzter-status
 ```
 
 ## Update
+Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten
+Daten inkl. Live-Abruf einer Haltestelle → Umschalten → Gesundheitsprüfung. Bei jedem Fehler automatischer Rücksprung
+(Code und Image) und Mail. Nur nach grüner CI ausführen.
 ```bash
-# Ein Befehl: holen, Pakete, Tests, Prüfung, Neustart – bei Fehlern automatisch zurück.
+cd /opt/rmv-monitor && sudo tools/update.sh
 ```
+Abnahmetest des Rücksprungs (schlägt absichtlich nach dem Umschalten fehl, alter Stand muss weiterlaufen):
+```bash
+sudo tools/update.sh --absichtlich-fehlschlagen
+```
+Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Datenbank ggf. nicht lesen.
+Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
 
 ## Sicherung
+Sofort sichern:
 ```bash
-# sofort sichern:
-# Zeitplan einrichten (täglich, zweiter Ort):
+sudo /opt/rmv-monitor/tools/sicherung.sh
+```
+Zeitplan prüfen:
+```bash
+systemctl list-timers 'rmv-monitor-*'
 ```
 
-## Sicherung prüfen (monatlich)
+## Sicherung prüfen (monatlich, läuft auch automatisch)
+Neueste Sicherung in einen Testordner entpacken, Datenbank prüfen, Dashboard damit starten, aufräumen –
+ohne den Betrieb anzufassen:
 ```bash
-# Probe-Wiederherstellung in Testordner, ohne den Betrieb anzufassen:
+sudo /opt/rmv-monitor/tools/probe-wiederherstellung.sh
 ```
 
 ## Ernstfall: Wiederherstellen
-1. Sicherung zuerst prüfen: `…`
-2. Heutigen Stand trotzdem sichern: `…`
-3. Dienst anhalten: `…`
-4. Daten zurückspielen: `…`
-5. Rechte setzen, prüfen, starten: `…`
+1. Sicherung zuerst prüfen (Dateiname anpassen):
+   ```bash
+   sudo /opt/rmv-monitor/tools/probe-wiederherstellung.sh /var/lib/rmv-monitor/sicherungen/rmv-monitor-JJJJMMTT-HHMMSS.tar.gz
+   ```
+2. Heutigen Stand trotzdem sichern:
+   ```bash
+   sudo /opt/rmv-monitor/tools/sicherung.sh
+   ```
+3. Dienste anhalten:
+   ```bash
+   cd /opt/rmv-monitor && sudo docker compose down
+   ```
+4. Daten zurückspielen:
+   ```bash
+   sudo rm -f /var/lib/rmv-monitor/daten/monitor.sqlite /var/lib/rmv-monitor/daten/monitor.sqlite-wal /var/lib/rmv-monitor/daten/monitor.sqlite-shm
+   ```
+   ```bash
+   sudo tar -C /var/lib/rmv-monitor/daten -xzf /var/lib/rmv-monitor/sicherungen/rmv-monitor-JJJJMMTT-HHMMSS.tar.gz monitor.sqlite
+   ```
+5. Rechte setzen, prüfen, starten:
+   ```bash
+   sudo chown -R 1001:1001 /var/lib/rmv-monitor/daten
+   ```
+   ```bash
+   sudo docker compose run --rm collector rmv-monitor selfcheck
+   ```
+   ```bash
+   sudo docker compose up -d
+   ```
 
-Neuer Server: zusätzlich Geheimnis-Datei zurückholen (chmod 600) und Einrichtung wiederholen.
+Neuer Server: Docker installieren, Ersteinrichtung wie oben, dann `monitor.toml` aus der Sicherung
+(`tar -xzf … monitor.toml`) nach `/etc/rmv-monitor/` und `monitor.env` neu anlegen (chmod 600), danach Schritte 3–5.
+
+## Netz mit eigenem Proxy / TLS-Prüfung
+Wenn `docker build` keine Pakete laden kann, lassen sich Dockerfile und Build-Argumente umlenken, z. B.:
+```bash
+sudo RMV_MONITOR_BUILD_ARGS="--build-arg HTTPS_PROXY=http://proxy:3128" tools/update.sh
+```

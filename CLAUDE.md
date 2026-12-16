@@ -66,11 +66,19 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 ---
 
 ## Dieses Projekt
-<!-- Wird beim Projektstart ausgefüllt. Solange leer: PROJEKTSTART.md abarbeiten. -->
-- Zweck:
-- Technik:
-- Sprache der Namen im Code:
-- Prüfbefehle (lokal = CI):
-- Wie wird ausgeliefert / Server:
-- Push-Befehl / Branch:
+- Zweck: Automatisch prüfen, ob die RMV-Auskunft (Web-App rmv.de) Echtzeitprognosen anzeigt (Endkundensicht);
+  Echtzeitquote je Haltestelle/Linie/Betreiber, Alarme bei Ausfall/fehlender Anbindung. Details: `KONZEPT.md`.
+- Nutzer: internes Team; Dashboard ohne eigene Anmeldung, nur über den vorhandenen Reverse-Proxy (Schutz dort klären).
+- Technik: Python 3.12, Playwright/Chromium, SQLite, Streamlit; Docker Compose (`collector`, `dashboard`); uv + `uv.lock`.
+- Sprache der Namen im Code: Englisch (Texte, Logs, Doku: Deutsch).
+- Prüfbefehle (lokal = CI): `tools/pruefen.sh` (ruff format --check, ruff check, mypy, pytest);
+  wie Server/CI im Image: `tools/pruefen.sh --docker`; Skripte: `shellcheck -x tools/*.sh`.
+- Wie wird ausgeliefert / Server: eigener Server (rmv.de blockt Cloud), `/opt/rmv-monitor`, `sudo tools/update.sh`
+  (mit Rücksprung), Konfiguration `/etc/rmv-monitor/`, Daten `/var/lib/rmv-monitor/`. Siehe `docs/betrieb.md`.
+- Push-Befehl / Branch: `git push -u origin claude/blissful-sagan-3j99yd` (bis zur Übernahme in `main`).
 - Besonderheiten:
+  - Kennzahlen nur in `src/rmv_monitor/metrics.py` berechnen.
+  - Playwright-Version in `pyproject.toml` und Basis-Image im `Dockerfile` nur gemeinsam ändern (Test prüft das).
+  - HAFAS-Feldzuordnung (`hafas.py`) und DOM-Fallback (`dom.py`) sind noch **nicht mit echten Daten verifiziert**:
+    erst `rmv-monitor collect --debug` auf dem Server, dann Parser + Testdaten in `tests/daten/` anpassen.
+  - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).

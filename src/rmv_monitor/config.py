@@ -1,0 +1,230 @@
+"""Konfiguration: fachliche Einstellungen aus einer TOML-Datei, Geheimnisse aus Umgebungsvariablen.
+
+Alle Pfade sind per Umgebungsvariable umlenkbar (für Tests und den Container):
+- RMV_MONITOR_CONFIG    TOML-Datei mit Haltestellen, Takt, Alarmregeln
+- RMV_MONITOR_DB        SQLite-Datei
+- RMV_MONITOR_DEBUG_DIR Ordner für Debug-Mitschnitte
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from datetime import time
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+DEFAULT_CONFIG_PATH = "/config/monitor.toml"
+DEFAULT_DB_PATH = "/data/monitor.sqlite"
+DEFAULT_DEBUG_DIR = "/data/debug"
+DEFAULT_BOARD_URL = "https://www.rmv.de/auskunft/rmv/app/#!P|SQ!H|{stop_id}"
+
+_STOP_ID_RE = re.compile(r"^[0-9]{3,12}$")
+
+
+class ConfigError(ValueError):
+    """Konfiguration ist unvollständig oder fehlerhaft."""
+
+
+@dataclass(frozen=True)
+class Stop:
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Schedule:
+    interval_min: int = 10
+    start: time = time(5, 0)
+    end: time = time(23, 0)
+    weekdays: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)  # ISO: 1 = Montag
+    pause_between_stops_s: float = 5.0
+
+
+@dataclass(frozen=True)
+class MetricsConfig:
+    horizon_min: int = 30
+
+
+@dataclass(frozen=True)
+class AlertConfig:
+    outage_baseline_quote: float = 0.80
+    outage_baseline_days: int = 7
+    outage_baseline_min_trips: int = 10
+    outage_consecutive_runs: int = 3
+    low_quote_threshold: float = 0.85
+    low_quote_window_min: int = 60
+    low_quote_min_trips: int = 20
+    never_rt_days: int = 3
+    never_rt_min_trips: int = 10
+    always_on_time_days: int = 3
+    always_on_time_min_trips: int = 20
+    collector_failed_runs: int = 3
+    reminder_hours: int = 24
+
+
+@dataclass(frozen=True)
+class CollectorConfig:
+    board_url: str = DEFAULT_BOARD_URL
+    page_timeout_s: float = 45.0
+    settle_s: float = 3.0
+
+
+@dataclass(frozen=True)
+class Config:
+    stops: tuple[Stop, ...]
+    timezone: str = "Europe/Berlin"
+    schedule: Schedule = field(default_factory=Schedule)
+    metrics: MetricsConfig = field(default_factory=MetricsConfig)
+    alerts: AlertConfig = field(default_factory=AlertConfig)
+    collector: CollectorConfig = field(default_factory=CollectorConfig)
+
+    @property
+    def tz(self) -> ZoneInfo:
+        return ZoneInfo(self.timezone)
+
+    def stop_name(self, stop_id: str) -> str:
+        for stop in self.stops:
+            if stop.id == stop_id:
+                return stop.name
+        return stop_id
+
+
+@dataclass(frozen=True)
+class MailConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+    starttls: bool
+    sender: str
+    recipients: tuple[str, ...]
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.host and self.sender and self.recipients)
+
+
+def config_path() -> Path:
+    return Path(os.environ.get("RMV_MONITOR_CONFIG", DEFAULT_CONFIG_PATH))
+
+
+def db_path() -> Path:
+    return Path(os.environ.get("RMV_MONITOR_DB", DEFAULT_DB_PATH))
+
+
+def debug_dir() -> Path:
+    return Path(os.environ.get("RMV_MONITOR_DEBUG_DIR", DEFAULT_DEBUG_DIR))
+
+
+def mail_config(env: dict[str, str] | None = None) -> MailConfig:
+    e = os.environ if env is None else env
+    recipients = tuple(r.strip() for r in e.get("MAIL_TO", "").split(",") if r.strip())
+    return MailConfig(
+        host=e.get("SMTP_HOST", ""),
+        port=int(e.get("SMTP_PORT", "587") or "587"),
+        user=e.get("SMTP_USER", ""),
+        password=e.get("SMTP_PASSWORD", ""),
+        starttls=e.get("SMTP_STARTTLS", "true").lower() not in ("0", "false", "nein", "no"),
+        sender=e.get("MAIL_FROM", ""),
+        recipients=recipients,
+    )
+
+
+def load_config(path: Path | None = None) -> Config:
+    p = path or config_path()
+    try:
+        raw = tomllib.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ConfigError(f"Konfigurationsdatei fehlt: {p}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"Konfigurationsdatei {p} ist kein gültiges TOML: {exc}") from exc
+    return parse_config(raw)
+
+
+def _parse_time(value: Any, name: str) -> time:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{1,2}:\d{2}", value):
+        raise ConfigError(f"{name} muss als 'HH:MM' angegeben werden, nicht {value!r}")
+    h, m = (int(x) for x in value.split(":"))
+    if h == 24 and m == 0:
+        return time(23, 59, 59)
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        raise ConfigError(f"{name}: ungültige Uhrzeit {value!r}")
+    return time(h, m)
+
+
+def _section(raw: dict[str, Any], name: str) -> dict[str, Any]:
+    value = raw.get(name, {})
+    if not isinstance(value, dict):
+        raise ConfigError(f"[{name}] muss ein Abschnitt sein")
+    return value
+
+
+def _fill[T](cls: type[T], values: dict[str, Any], section: str) -> T:
+    known = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
+    unknown = sorted(set(values) - known)
+    if unknown:
+        raise ConfigError(f"[{section}] unbekannte Einträge: {', '.join(unknown)}")
+    return cls(**values)
+
+
+def parse_config(raw: dict[str, Any]) -> Config:
+    stops_raw = raw.get("stops")
+    if not isinstance(stops_raw, list) or not stops_raw:
+        raise ConfigError("Mindestens eine Haltestelle unter [[stops]] eintragen")
+    stops: list[Stop] = []
+    for i, s in enumerate(stops_raw, start=1):
+        if not isinstance(s, dict):
+            raise ConfigError(f"Haltestelle {i}: Eintrag muss id und name enthalten")
+        stop_id = str(s.get("id", "")).strip()
+        if not _STOP_ID_RE.match(stop_id):
+            raise ConfigError(f"Haltestelle {i}: ungültige HAFAS-ID {stop_id!r} (nur Ziffern)")
+        name = str(s.get("name") or stop_id).strip()
+        stops.append(Stop(id=stop_id, name=name))
+    ids = [s.id for s in stops]
+    if len(ids) != len(set(ids)):
+        raise ConfigError("Haltestellen-IDs doppelt eingetragen")
+
+    sched_raw = dict(_section(raw, "schedule"))
+    if "start" in sched_raw:
+        sched_raw["start"] = _parse_time(sched_raw["start"], "schedule.start")
+    if "end" in sched_raw:
+        sched_raw["end"] = _parse_time(sched_raw["end"], "schedule.end")
+    if "weekdays" in sched_raw:
+        wd = sched_raw["weekdays"]
+        if not isinstance(wd, list) or not wd or any(d not in range(1, 8) for d in wd):
+            raise ConfigError("schedule.weekdays: Liste aus 1 (Mo) bis 7 (So)")
+        sched_raw["weekdays"] = tuple(sorted(set(wd)))
+    schedule = _fill(Schedule, sched_raw, "schedule")
+    if not 1 <= schedule.interval_min <= 240:
+        raise ConfigError("schedule.interval_min muss zwischen 1 und 240 liegen")
+
+    collector = _fill(CollectorConfig, _section(raw, "collector"), "collector")
+    if not collector.board_url.startswith("https://") or "{stop_id}" not in collector.board_url:
+        raise ConfigError("collector.board_url muss mit https:// beginnen und {stop_id} enthalten")
+
+    metrics = _fill(MetricsConfig, _section(raw, "metrics"), "metrics")
+    if not 1 <= metrics.horizon_min <= 180:
+        raise ConfigError("metrics.horizon_min muss zwischen 1 und 180 liegen")
+    alerts = _fill(AlertConfig, _section(raw, "alerts"), "alerts")
+    for name in ("outage_baseline_quote", "low_quote_threshold"):
+        if not 0 <= getattr(alerts, name) <= 1:
+            raise ConfigError(f"alerts.{name} ist ein Anteil zwischen 0 und 1 (z. B. 0.85)")
+
+    timezone = str(raw.get("timezone", "Europe/Berlin"))
+    try:
+        ZoneInfo(timezone)
+    except Exception as exc:
+        raise ConfigError(f"Unbekannte Zeitzone {timezone!r}") from exc
+
+    return Config(
+        stops=tuple(stops),
+        timezone=timezone,
+        schedule=schedule,
+        metrics=metrics,
+        alerts=alerts,
+        collector=collector,
+    )
