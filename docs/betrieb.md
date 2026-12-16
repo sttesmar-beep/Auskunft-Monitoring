@@ -35,7 +35,7 @@ Datei (wird ins Dashboard übernommen; Takt, Schwellen usw. nur hier):
 ```bash
 sudo nano /etc/rmv-monitor/monitor.toml
 ```
-SMTP-Daten eintragen:
+SMTP-Zugang eintragen (Server, Benutzer, Passwort; Empfänger gehen auch im Dashboard):
 ```bash
 sudo nano /etc/rmv-monitor/monitor.env
 ```
@@ -118,8 +118,8 @@ sudo tools/update.sh --absichtlich-fehlschlagen
 ```
 Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Datenbank ggf. nicht lesen.
 Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
-Beispiel: Seit der Haltestellenverwaltung im Dashboard hat die Datenbank Schema 2. Springt dieses Update nach dem
-Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 2, Programm kennt nur 1“.
+Beispiel: Seit den Einstellungen im Dashboard hat die Datenbank Schema 3. Springt dieses Update nach dem
+Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 3, Programm kennt nur 2“.
 
 ## Sicherung
 Sofort sichern:

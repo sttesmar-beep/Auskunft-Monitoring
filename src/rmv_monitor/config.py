@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,11 @@ _STOP_ID_RE = re.compile(r"^[0-9]{3,12}$")
 
 class ConfigError(ValueError):
     """Konfiguration ist unvollständig oder fehlerhaft."""
+
+
+# Alarmarten (Bezeichnungen in alerts.KIND_LABELS; ein Test prüft, dass beide Listen übereinstimmen)
+ALERT_KINDS = ("collector", "no_rt_stop", "no_rt_all", "outage", "low_quote", "never_rt", "always_on_time")
+DEFAULT_MAIL_KINDS = ("no_rt_all", "no_rt_stop", "collector")
 
 
 @dataclass(frozen=True)
@@ -66,6 +71,8 @@ class AlertConfig:
     no_rt_stop_minutes: int = 15  # 0 = Regel aus
     no_rt_all_minutes: int = 15  # 0 = Regel aus
     reminder_hours: int = 24
+    off_kinds: tuple[str, ...] = ()  # abgeschaltete Alarmarten
+    mail_kinds: tuple[str, ...] = DEFAULT_MAIL_KINDS  # nur diese per Mail, alle anderen nur im Dashboard
 
 
 @dataclass(frozen=True)
@@ -138,6 +145,43 @@ def mail_config(env: dict[str, str] | None = None) -> MailConfig:
     )
 
 
+def validate_schedule(schedule: Schedule) -> Schedule:
+    """Prüfen und vereinheitlichen (gilt für Datei und Dashboard)."""
+    wd = schedule.weekdays
+    if (
+        not isinstance(wd, list | tuple)
+        or not wd
+        or any(isinstance(d, bool) or d not in range(1, 8) for d in wd)
+    ):
+        raise ConfigError("schedule.weekdays: Liste aus 1 (Mo) bis 7 (So)")
+    if isinstance(schedule.interval_min, bool) or not isinstance(schedule.interval_min, int):
+        raise ConfigError("schedule.interval_min muss eine ganze Zahl sein")
+    if not 1 <= schedule.interval_min <= 240:
+        raise ConfigError("schedule.interval_min muss zwischen 1 und 240 liegen")
+    return replace(schedule, weekdays=tuple(sorted(set(wd))))
+
+
+def _kinds(value: Any, name: str) -> tuple[str, ...]:
+    if not isinstance(value, list | tuple) or any(k not in ALERT_KINDS for k in value):
+        raise ConfigError(f"alerts.{name}: Liste aus {', '.join(ALERT_KINDS)}")
+    return tuple(k for k in ALERT_KINDS if k in value)  # feste Reihenfolge, ohne Dubletten
+
+
+def validate_alerts(alerts: AlertConfig) -> AlertConfig:
+    """Prüfen und vereinheitlichen (gilt für Datei und Dashboard)."""
+    for name in ("outage_baseline_quote", "low_quote_threshold"):
+        if not 0 <= getattr(alerts, name) <= 1:
+            raise ConfigError(f"alerts.{name} ist ein Anteil zwischen 0 und 1 (z. B. 0.85)")
+    for name, value in vars(alerts).items():
+        if isinstance(value, int | float) and not isinstance(value, bool) and value < 0:
+            raise ConfigError(f"alerts.{name} darf nicht negativ sein")
+    return replace(
+        alerts,
+        off_kinds=_kinds(alerts.off_kinds, "off_kinds"),
+        mail_kinds=_kinds(alerts.mail_kinds, "mail_kinds"),
+    )
+
+
 def load_config(path: Path | None = None) -> Config:
     p = path or config_path()
     try:
@@ -199,14 +243,7 @@ def parse_config(raw: dict[str, Any]) -> Config:
         sched_raw["start"] = _parse_time(sched_raw["start"], "schedule.start")
     if "end" in sched_raw:
         sched_raw["end"] = _parse_time(sched_raw["end"], "schedule.end")
-    if "weekdays" in sched_raw:
-        wd = sched_raw["weekdays"]
-        if not isinstance(wd, list) or not wd or any(d not in range(1, 8) for d in wd):
-            raise ConfigError("schedule.weekdays: Liste aus 1 (Mo) bis 7 (So)")
-        sched_raw["weekdays"] = tuple(sorted(set(wd)))
-    schedule = _fill(Schedule, sched_raw, "schedule")
-    if not 1 <= schedule.interval_min <= 240:
-        raise ConfigError("schedule.interval_min muss zwischen 1 und 240 liegen")
+    schedule = validate_schedule(_fill(Schedule, sched_raw, "schedule"))
 
     collector = _fill(CollectorConfig, _section(raw, "collector"), "collector")
     if not collector.board_url.startswith("https://") or "{stop_id}" not in collector.board_url:
@@ -215,10 +252,7 @@ def parse_config(raw: dict[str, Any]) -> Config:
     metrics = _fill(MetricsConfig, _section(raw, "metrics"), "metrics")
     if not 1 <= metrics.horizon_min <= 180:
         raise ConfigError("metrics.horizon_min muss zwischen 1 und 180 liegen")
-    alerts = _fill(AlertConfig, _section(raw, "alerts"), "alerts")
-    for name in ("outage_baseline_quote", "low_quote_threshold"):
-        if not 0 <= getattr(alerts, name) <= 1:
-            raise ConfigError(f"alerts.{name} ist ein Anteil zwischen 0 und 1 (z. B. 0.85)")
+    alerts = validate_alerts(_fill(AlertConfig, _section(raw, "alerts"), "alerts"))
 
     timezone = str(raw.get("timezone", "Europe/Berlin"))
     try:

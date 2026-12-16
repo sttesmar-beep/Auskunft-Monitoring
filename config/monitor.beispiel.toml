@@ -47,6 +47,11 @@ no_rt_stop_minutes = 15          # „Keine Echtzeit an Haltestelle“: seit N m
                                  # Prognose (0 = aus). Bei 10-min-Takt meldet sich der Alarm nach 20 min.
 no_rt_all_minutes = 15           # „Keine Echtzeit an allen Haltestellen“ (mind. 2): seit N min nirgends (0 = aus)
 reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
+# Alarmarten: collector, no_rt_stop, no_rt_all, outage, low_quote, never_rt, always_on_time
+off_kinds = []                   # abgeschaltete Alarmarten
+mail_kinds = ["collector", "no_rt_stop", "no_rt_all"]  # nur diese per Mail, die übrigen nur im Dashboard
+# Alles unter [alerts] und [schedule] lässt sich auch im Dashboard ändern („Alarme & Benachrichtigung“);
+# dort gespeicherte Werte gehen dieser Datei vor.
 
 [collector]
 board_url = "https://www.rmv.de/auskunft/rmv/app/#!P|SQ!H|{stop_id}"

@@ -1,7 +1,9 @@
 """Alarmregeln (Startvorschlag aus dem Konzept) und Alarmzustand mit Mailversand.
 
-Ein Alarm wird einmal gemeldet, nach `reminder_hours` erinnert und als „behoben“ gemeldet,
-sobald die Regel nicht mehr zutrifft.
+Ein Alarm wird einmal gemeldet, nach `reminder_hours` erinnert und als „behoben“ (OK) gemeldet,
+sobald die Regel nicht mehr zutrifft. „Keine Echtzeit“ gilt erst als behoben, wenn wieder eine Prognose
+angezeigt wurde – gestörte Messungen beenden den Alarm nicht.
+Per Mail gehen nur die Alarmarten aus `alerts.mail_kinds`; alle anderen stehen nur im Dashboard.
 """
 
 from __future__ import annotations
@@ -10,8 +12,8 @@ import logging
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta, tzinfo
 
 from rmv_monitor import metrics
 from rmv_monitor.config import Config
@@ -30,12 +32,25 @@ KIND_LABELS = {
 }
 
 
+OK_TEXTS = {
+    "no_rt_stop": "Echtzeit wieder da",
+    "no_rt_all": "Echtzeit wieder da",
+    "collector": "Erfassung läuft wieder",
+}
+
+
+def ok_text(kind: str) -> str:
+    return OK_TEXTS.get(kind) or f"{KIND_LABELS.get(kind, kind)} behoben"
+
+
 @dataclass(frozen=True)
 class Finding:
     key: str
     kind: str
     subject: str
     detail: str
+    since: datetime | None = field(default=None, compare=False)  # Beginn (aus dem Alarmzustand)
+    until: datetime | None = field(default=None, compare=False)  # Ende (nur bei behobenen Alarmen)
 
 
 def _pct(q: float | None) -> str:
@@ -58,10 +73,24 @@ def _no_rt_streak(usable: list[metrics.StopRun], now: datetime, minutes: int) ->
     return streak
 
 
+def _active_since(conn: sqlite3.Connection) -> dict[str, datetime]:
+    return {
+        r["key"]: from_db_ts(r["first_ts"])
+        for r in conn.execute("SELECT key, first_ts FROM alerts WHERE resolved_ts IS NULL ORDER BY key")
+    }
+
+
 def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Finding]:
+    """Alle Regeln auswerten (ohne Zustand zu ändern); abgeschaltete Alarmarten fallen weg."""
+    findings = _evaluate(conn, cfg, now)
+    return [f for f in findings if f.kind not in cfg.alerts.off_kinds]
+
+
+def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Finding]:
     a = cfg.alerts
     h = cfg.metrics.horizon_min
     findings: list[Finding] = []
+    active = _active_since(conn)
 
     # Erfassung: letzte N Läufe einer Haltestelle alle fehlgeschlagen (z. B. 403/Timeout von rmv.de)
     runs = metrics.recent_runs(conn, now - timedelta(days=1))
@@ -88,10 +117,28 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
         stop.id: [r for r in stop_runs.get(stop.id, []) if metrics.counts_for_realtime(r)]
         for stop in cfg.stops  # nur abgefragte Haltestellen, sonst Dauer-Alarm nach dem Entfernen
     }
+
+    def rt_seen_since(stop_id: str, since: datetime) -> bool:
+        return any(r.with_rt and r.run_ts > since for r in streaks[stop_id])
+
+    def held(since: datetime, stop_ids: list[str]) -> str:
+        """Alarm bleibt, bis wieder eine Prognose angezeigt wurde (nicht nur, weil Messungen fehlen)."""
+        lasts = [streaks[s][-1].run_ts for s in stop_ids if streaks[s]]
+        last = f"{max(lasts).astimezone(cfg.tz):%d.%m. %H:%M}" if lasts else "–"
+        return (
+            f"noch keine Prognose nachgewiesen seit {since.astimezone(cfg.tz):%d.%m. %H:%M} "
+            f"(letzte auswertbare Messung {last}; Messungen gestört?)"
+        )
+
     if a.no_rt_stop_minutes > 0:
         for stop in cfg.stops:
+            key = f"no_rt_stop:{stop.id}"
             streak = _no_rt_streak(streaks[stop.id], now, a.no_rt_stop_minutes)
             if not streak:
+                if key in active and not rt_seen_since(stop.id, active[key]):
+                    findings.append(
+                        Finding(key, "no_rt_stop", f"{stop.name} ({stop.id})", held(active[key], [stop.id]))
+                    )
                 continue
             findings.append(
                 Finding(
@@ -104,11 +151,22 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
                     ),
                 )
             )
+    all_rule = a.no_rt_all_minutes > 0 and len(cfg.stops) >= 2
     if (
-        a.no_rt_all_minutes > 0
-        and len(cfg.stops) >= 2
-        and all(_no_rt_streak(streaks[stop.id], now, a.no_rt_all_minutes) for stop in cfg.stops)
+        all_rule
+        and "no_rt_all" in active
+        and not any(rt_seen_since(s.id, active["no_rt_all"]) for s in cfg.stops)
+        and not all(_no_rt_streak(streaks[s.id], now, a.no_rt_all_minutes) for s in cfg.stops)
     ):
+        findings.append(
+            Finding(
+                "no_rt_all",
+                "no_rt_all",
+                "alle Haltestellen",
+                held(active["no_rt_all"], [s.id for s in cfg.stops]),
+            )
+        )
+    elif all_rule and all(_no_rt_streak(streaks[stop.id], now, a.no_rt_all_minutes) for stop in cfg.stops):
         findings.append(
             Finding(
                 key="no_rt_all",
@@ -207,6 +265,17 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
     return findings
 
 
+def duration_text(td: timedelta) -> str:
+    minutes = max(int(td.total_seconds() // 60), 0)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours} h {minutes} min" if minutes else f"{hours} h"
+    days, hours = divmod(hours, 24)
+    return f"{days} d {hours} h" if hours else f"{days} d"
+
+
 @dataclass(frozen=True)
 class Notification:
     new: list[Finding]
@@ -217,7 +286,26 @@ class Notification:
     def empty(self) -> bool:
         return not (self.new or self.reminders or self.resolved)
 
+    def only(self, kinds: tuple[str, ...]) -> Notification:
+        """Nur diese Alarmarten (für den Mailversand). Behobene immer: sie wurden gemailt (last_sent_ts),
+        also gehört die OK-Meldung dazu – auch wenn die Art inzwischen nicht mehr per Mail gehen soll."""
+        return Notification(
+            new=[f for f in self.new if f.kind in kinds],
+            reminders=[f for f in self.reminders if f.kind in kinds],
+            resolved=list(self.resolved),
+        )
+
     def subject(self) -> str:
+        prefix = "[RMV-Monitor]"
+        items = self.new + self.reminders + self.resolved
+        if len(items) == 1:
+            f = items[0]
+            if self.resolved:
+                return f"{prefix} OK: {ok_text(f.kind)} – {f.subject}"
+            state = "ALARM" if self.new else "ALARM (weiterhin)"
+            return f"{prefix} {state}: {KIND_LABELS.get(f.kind, f.kind)} – {f.subject}"
+        if not (self.new or self.reminders):
+            return f"{prefix} OK: {len(self.resolved)} Alarme behoben"
         parts = []
         if self.new:
             parts.append(f"{len(self.new)} neu")
@@ -225,20 +313,34 @@ class Notification:
             parts.append(f"{len(self.reminders)} weiterhin")
         if self.resolved:
             parts.append(f"{len(self.resolved)} behoben")
-        return "[RMV-Monitor] Alarme: " + ", ".join(parts)
+        return f"{prefix} ALARM: " + ", ".join(parts)
 
-    def body(self) -> str:
+    def body(self, tz: tzinfo = UTC) -> str:
+        def ts(dt: datetime | None) -> str:
+            return f"{dt.astimezone(tz):%d.%m. %H:%M}" if dt else "?"
+
         lines: list[str] = []
-        for title, items in (
-            ("Neue Alarme", self.new),
-            ("Weiterhin aktiv", self.reminders),
-            ("Behoben", self.resolved),
-        ):
-            if not items:
-                continue
-            lines.append(f"{title}:")
-            for f in items:
-                lines.append(f"  - [{KIND_LABELS.get(f.kind, f.kind)}] {f.subject}: {f.detail}")
+        if self.new:
+            lines.append("Neue Alarme:")
+            lines += [f"  - [{KIND_LABELS.get(f.kind, f.kind)}] {f.subject}: {f.detail}" for f in self.new]
+            lines.append("")
+        if self.reminders:
+            lines.append("Weiterhin aktiv:")
+            lines += [
+                f"  - [{KIND_LABELS.get(f.kind, f.kind)}] {f.subject} (seit {ts(f.since)}): {f.detail}"
+                for f in self.reminders
+            ]
+            lines.append("")
+        if self.resolved:
+            lines.append("Wieder in Ordnung:")
+            for f in self.resolved:
+                dur = duration_text(f.until - f.since) if f.since and f.until else "?"
+                end = ts(f.until)
+                if f.since and f.until and f.since.astimezone(tz).date() == f.until.astimezone(tz).date():
+                    end = f"{f.until.astimezone(tz):%H:%M}"
+                lines.append(
+                    f"  - [OK: {ok_text(f.kind)}] {f.subject} – Dauer {dur} ({ts(f.since)} bis {end})"
+                )
             lines.append("")
         lines.append("Details im Dashboard.")
         return "\n".join(lines)
@@ -269,18 +371,27 @@ def update_state(
                     "last_sent_ts=NULL, resolved_ts=NULL",
                     (key, f.kind, f.subject, f.detail, ts, ts),
                 )
-                new.append(f)
+                new.append(replace(f, since=now))
                 continue
             conn.execute("UPDATE alerts SET detail = ?, last_seen_ts = ? WHERE key = ?", (f.detail, ts, key))
             last_sent = row["last_sent_ts"]
             if last_sent is None or now - from_db_ts(last_sent) >= timedelta(hours=reminder_hours):
-                (reminders if last_sent else new).append(f)
+                (reminders if last_sent else new).append(replace(f, since=from_db_ts(row["first_ts"])))
         for key, row in active.items():
             if key in current:
                 continue
             conn.execute("UPDATE alerts SET resolved_ts = ? WHERE key = ?", (ts, key))
             if row["last_sent_ts"]:
-                resolved.append(Finding(key, row["kind"], row["subject"], row["detail"]))
+                resolved.append(
+                    Finding(
+                        key,
+                        row["kind"],
+                        row["subject"],
+                        row["detail"],
+                        since=from_db_ts(row["first_ts"]),
+                        until=now,
+                    )
+                )
     return Notification(new=new, reminders=reminders, resolved=resolved)
 
 
@@ -290,6 +401,15 @@ def mark_sent(conn: sqlite3.Connection, note: Notification, now: datetime) -> No
         conn.executemany(
             "UPDATE alerts SET last_sent_ts = ? WHERE key = ?", [(to_db_ts(now), k) for k in keys]
         )
+
+
+def recent_alerts(conn: sqlite3.Connection, since: datetime) -> list[sqlite3.Row]:
+    """Aktive und seit `since` behobene Alarme, neueste zuerst (je Alarm die letzte Störung)."""
+    return conn.execute(
+        "SELECT key, kind, subject, detail, first_ts, resolved_ts, last_sent_ts FROM alerts "
+        "WHERE resolved_ts IS NULL OR resolved_ts >= ? ORDER BY first_ts DESC, key",
+        (to_db_ts(since),),
+    ).fetchall()
 
 
 def active_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -305,17 +425,22 @@ def run_alerts(
     now: datetime,
     send: Callable[[str, str], None] | None,
 ) -> Notification:
-    """Regeln auswerten, Zustand fortschreiben, Mail senden. send=None: nur protokollieren."""
+    """Regeln auswerten, Zustand fortschreiben, Mail senden (nur `mail_kinds`). send=None: nur protokollieren.
+
+    Liefert, was gemeldet wurde bzw. gemeldet werden sollte.
+    """
     findings = evaluate(conn, cfg, now)
-    note = update_state(conn, findings, now, cfg.alerts.reminder_hours)
+    note = update_state(conn, findings, now, cfg.alerts.reminder_hours).only(cfg.alerts.mail_kinds)
     if note.empty:
-        log.info("Alarme: %d aktiv, nichts Neues zu melden", len(findings))
+        log.info("Alarme: %d aktiv, nichts per Mail zu melden", len(findings))
         return note
     if send is None:
-        log.warning("Mail nicht eingerichtet – Alarm nur im Protokoll:\n%s\n%s", note.subject(), note.body())
+        log.warning(
+            "Mail nicht eingerichtet – Alarm nur im Protokoll:\n%s\n%s", note.subject(), note.body(cfg.tz)
+        )
     else:
         try:
-            send(note.subject(), note.body())
+            send(note.subject(), note.body(cfg.tz))
         except Exception:
             # last_sent_ts bleibt unverändert -> neue Alarme/Erinnerungen beim nächsten Lauf erneut senden
             log.exception("Alarm-Mail konnte nicht gesendet werden; nächster Versuch beim nächsten Lauf")

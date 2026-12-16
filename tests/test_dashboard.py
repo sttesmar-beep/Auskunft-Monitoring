@@ -135,3 +135,100 @@ def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
     assert not at.exception, at.exception
     with db.opened(path, readonly=True) as conn:
         assert [e.name for e in stops.list_stops(conn)] == ["Gießen Bahnhof"]
+
+
+SAVE = "FormSubmitter:alarm_settings-Speichern"
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_alarm_settings(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rmv_monitor import mailer, settings
+
+    path = Path(os.environ["RMV_MONITOR_DB"])
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert any("nicht eingerichtet" in w.value for w in at.warning)  # ohne SMTP: deutlicher Hinweis
+    assert at.number_input(key="set_alerts.no_rt_all_minutes").value == 15
+    assert at.checkbox(key="mail_no_rt_all").value and not at.checkbox(key="mail_outage").value
+
+    at.number_input(key="set_alerts.no_rt_all_minutes").set_value(20)
+    at.number_input(key="set_alerts.outage_baseline_quote").set_value(70)
+    at.checkbox(key="on_never_rt").uncheck()
+    at.checkbox(key="mail_outage").check()
+    at.text_input(key="set_mail.recipients").input("Team <x>; a@example.de")
+    at.button(key=SAVE).click()
+    at.run()
+    assert any("keine gültige Mailadresse" in e.value for e in at.error)
+    with db.opened(path, readonly=True) as conn:
+        assert settings.stored(conn) == {}  # alles oder nichts
+
+    at.text_input(key="set_mail.recipients").input("a@example.de, b@example.de")
+    at.button(key=SAVE).click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any("5 Einstellungen gespeichert" in s.value for s in at.success)
+    with db.opened(path, readonly=True) as conn:
+        assert settings.stored(conn) == {
+            "alerts.no_rt_all_minutes": 20,
+            "alerts.outage_baseline_quote": 0.7,
+            "alerts.off_kinds": ("never_rt",),
+            "alerts.mail_kinds": ("collector", "no_rt_stop", "no_rt_all", "outage"),
+            "mail.recipients": ("a@example.de", "b@example.de"),
+        }
+    log_table = _table_with(at, "Einstellung")
+    assert "20" in list(log_table["nachher"]) and "Standard" in list(log_table["vorher"])
+    assert at.number_input(key="set_alerts.no_rt_all_minutes").value == 20  # Formular zeigt den neuen Wert
+
+    # Testmail an die Empfänger aus dem Dashboard
+    sent: list[tuple[tuple[str, ...], str]] = []
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.de")
+    monkeypatch.setenv("MAIL_FROM", "monitor@example.de")
+    monkeypatch.setattr(mailer, "send_mail", lambda m, s, _b: sent.append((m.recipients, s)))
+    at.run()
+    at.button(key="test_mail").click()
+    at.run()
+    assert sent == [(("a@example.de", "b@example.de"), "[RMV-Monitor] Testmail")]
+    assert any("Testmail gesendet" in s.value for s in at.success)
+
+    # alles zurück auf die Datei
+    at.button(key="reset_settings").click()
+    at.run()
+    with db.opened(path, readonly=True) as conn:
+        assert settings.stored(conn) == {}
+    assert at.number_input(key="set_alerts.no_rt_all_minutes").value == 15
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_test_mail_error_is_shown(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rmv_monitor import mailer
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.de")
+    monkeypatch.setenv("MAIL_FROM", "monitor@example.de")
+    monkeypatch.setenv("MAIL_TO", "a@example.de")
+
+    def boom(*_a: object) -> None:
+        raise OSError("535 Anmeldung abgelehnt")
+
+    monkeypatch.setattr(mailer, "send_mail", boom)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.button(key="test_mail").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any("535 Anmeldung abgelehnt" in e.value for e in at.error)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_alarm_history(cfg: Config, conn: sqlite3.Connection) -> None:
+    from rmv_monitor import alerts
+
+    now = datetime.now(TZ)
+    f = alerts.Finding("no_rt_all", "no_rt_all", "alle Haltestellen", "seit 15 min")
+    alerts.update_state(conn, [f], now - timedelta(hours=2), 24)
+    alerts.update_state(conn, [], now - timedelta(hours=1), 24)
+    g = alerts.Finding("collector:1", "collector", "Halt 'x' 50%_;", "Timeout")
+    alerts.update_state(conn, [g], now - timedelta(minutes=30), 24)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    table = _table_with(at, "Ende")
+    assert list(table["Art"]) == ["Erfassung gestört", "Keine Echtzeit an allen Haltestellen"]
+    assert list(table["Ende"]) == ["aktiv", table["Ende"].iloc[1]] and list(table["Dauer"])[1] == "1 h"

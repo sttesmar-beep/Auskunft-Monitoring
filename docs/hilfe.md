@@ -26,7 +26,13 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich |
 | Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit |
 
-Jeder Alarm wird einmal gemeldet, nach 24 h erinnert und als „behoben“ gemeldet, sobald er nicht mehr zutrifft.
+Jeder Alarm wird einmal gemeldet, nach 24 h erinnert und mit einer **OK-Meldung** beendet, sobald er nicht mehr
+zutrifft. „Keine Echtzeit …“ gilt erst als behoben, wenn wieder eine Prognose angezeigt wurde („OK: Echtzeit wieder
+da“, mit Dauer der Störung) – gestörte Messungen beenden den Alarm nicht. Betreff: `[RMV-Monitor] ALARM: …` bzw.
+`[RMV-Monitor] OK: …`.
+
+Per Mail gehen standardmäßig nur „Keine Echtzeit an allen Haltestellen“, „Keine Echtzeit an Haltestelle“ und
+„Erfassung gestört“; alle übrigen stehen nur im Dashboard (Reiter „Alarme 7 Tage“).
 
 ## Dashboard
 Oben die **Ampel je Haltestelle** nach der letzten Messung: 🟢 mindestens eine Prognose auf der Tafel,
@@ -46,3 +52,17 @@ Im Dashboard unter **„Haltestellen verwalten“**:
 - **Entfernen:** nur solange noch keine HAFAS-ID ermittelt ist (Messdaten werden nie gelöscht).
 - Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
   Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
+
+## Alarme & Benachrichtigung einstellen
+Im Dashboard unter **„Alarme & Benachrichtigung“**:
+- je Alarmart **aktiv** und **per Mail** an- oder abschalten,
+- Schwellen (z. B. „Keine Echtzeit an allen Haltestellen: nach 15 Minuten“), Erinnerung nach Stunden,
+- **Mail-Empfänger** (mit Komma getrennt; leer = `MAIL_TO` aus `monitor.env`),
+- Messtakt (im Dashboard mindestens 10 min), Betriebszeit und Wochentage,
+- **Testmail senden** und **Alle Einstellungen auf Standard** (dann gilt wieder `monitor.toml`).
+
+Gespeichert wird nur, was von `monitor.toml` abweicht; jede Änderung steht im **Änderungsprotokoll** darunter.
+Der Collector übernimmt Änderungen beim nächsten Takt, ohne Neustart.
+Der Zugang zum Mailserver (SMTP, Passwort) wird bewusst **nicht** im Dashboard eingestellt, sondern nur in
+`/etc/rmv-monitor/monitor.env` (siehe `docs/betrieb.md`).
+

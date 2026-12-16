@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -71,6 +71,21 @@ _MIGRATIONS: dict[int, str] = {
         note        TEXT NOT NULL DEFAULT '',
         created_ts  TEXT NOT NULL,
         updated_ts  TEXT NOT NULL
+    );
+    """,
+    # 3: Einstellungen aus dem Dashboard (überschreiben monitor.toml, Wert als JSON) und Änderungsprotokoll.
+    3: """
+    CREATE TABLE settings (
+        key         TEXT PRIMARY KEY,
+        value       TEXT NOT NULL,
+        updated_ts  TEXT NOT NULL
+    );
+    CREATE TABLE settings_log (
+        id         INTEGER PRIMARY KEY,
+        ts         TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        old_value  TEXT,
+        new_value  TEXT
     );
     """,
 }

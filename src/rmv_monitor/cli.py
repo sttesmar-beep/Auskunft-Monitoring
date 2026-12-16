@@ -106,13 +106,13 @@ def cmd_alerts(args: argparse.Namespace) -> int:
 
 
 def cmd_health(args: argparse.Namespace) -> int:
-    from rmv_monitor.scheduler import in_operating_hours
+    from rmv_monitor.scheduler import effective_config, in_operating_hours
 
-    cfg = config.load_config()
+    path = config.db_path()
+    cfg, _ = effective_config(config.load_config(), path, sync=False)  # Takt ggf. aus dem Dashboard
     now = datetime.now(cfg.tz)
     if not in_operating_hours(cfg.schedule, now - timedelta(minutes=cfg.schedule.interval_min * 3)):
         return 0
-    path = config.db_path()
     if not path.exists():
         log.error("Datenbank fehlt: %s", path)
         return 1
@@ -190,14 +190,18 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
         log.info("Haltestelle %s: %s", s.id or "(wird eingerichtet)", s.name)
     if not todo:
         log.warning("Keine aktive Haltestelle – im Dashboard eine hinzufügen")
-    m = config.mail_config()
+    from rmv_monitor.scheduler import mail_config_for
+
+    m = mail_config_for(config.db_path())
     log.info("Mail: %s", f"an {len(m.recipients)} Empfänger" if m.configured else "nicht eingerichtet")
     return 0
 
 
 def cmd_test_mail(_args: argparse.Namespace) -> int:
+    from rmv_monitor.scheduler import mail_config_for
+
     send_mail(
-        config.mail_config(),
+        mail_config_for(config.db_path()),
         "[RMV-Monitor] Testmail",
         "Diese Testmail bestätigt, dass der Mailversand des RMV-Monitors funktioniert.",
     )
@@ -206,7 +210,9 @@ def cmd_test_mail(_args: argparse.Namespace) -> int:
 
 def cmd_notify(args: argparse.Namespace) -> int:
     """Betriebsmeldung (z. B. fehlgeschlagene Sicherung) per Mail; ohne Mail-Einrichtung nur Protokoll."""
-    m = config.mail_config()
+    from rmv_monitor.scheduler import mail_config_for
+
+    m = mail_config_for(config.db_path())
     if not m.configured:
         log.warning("Mail nicht eingerichtet – Meldung nur im Protokoll: %s\n%s", args.subject, args.body)
         return 0

@@ -84,6 +84,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
     (muss blockiert werden, sonst „Page crashed“). Siehe Kopfkommentar `collector.py`.
   - Haltestellen liegen in der Datenbank (`stops.py`, Tabelle `stops`), verwaltet im Dashboard; `[[stops]]` aus
     `monitor.toml` wird übernommen. Neue Haltestelle = nur Name, HAFAS-ID ermittelt der Collector bei der Messung.
+  - Einstellungen zu Alarmen/Mail-Empfängern/Takt im Dashboard (`settings.py`, gehen `monitor.toml` vor);
+    SMTP-Zugang nur in `monitor.env`. Konfiguration immer über `scheduler.effective_config` holen.
   - Haltestelle aus der Adresse wird nicht übernommen: Collector sucht per Formular; der Name muss
     **genau** dem RMV-Vorschlag entsprechen. Cookie-Dialog nur „Auswahl bestätigen“.
   - HAFAS-Feldzuordnung (`hafas.py`) am 16.12.2026 mit echten Daten geprüft (`tests/daten/stationboard_echt.json`).

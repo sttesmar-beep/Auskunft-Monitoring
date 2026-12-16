@@ -151,7 +151,7 @@ def test_migration_keeps_existing_data(tmp_path: Path) -> None:
         db.save_run(conn, _result("3011016"))
     with db.opened(path) as conn:
         db.save_run(conn, _result("3011016"))
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 2
         assert conn.execute("SELECT COUNT(*) FROM stops").fetchone()[0] == 0
 

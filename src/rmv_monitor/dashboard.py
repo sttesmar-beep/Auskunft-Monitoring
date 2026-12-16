@@ -1,7 +1,7 @@
 """Streamlit-Dashboard. Start: rmv-monitor-dashboard bzw. `streamlit run dashboard.py`.
 
-Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme. Geschrieben wird nur die
-Haltestellenliste (stops.py); Messdaten liest das Dashboard nur.
+Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme. Geschrieben werden nur die
+Haltestellenliste (stops.py) und die Einstellungen (settings.py); Messdaten liest das Dashboard nur.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Any
 import altair as alt
 import streamlit as st
 
-from rmv_monitor import alerts, config, db, metrics, stops
+from rmv_monitor import alerts, config, db, mailer, metrics, settings, stops
 
 
 def _pct(q: float | None) -> str:
@@ -157,6 +157,184 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
             st.rerun()
 
 
+SETTINGS_MSG = "settings_msg"
+_WIDGET_PREFIXES = ("set_", "on_", "mail_")
+
+
+def _settings_flash(kind: str, text: str) -> None:
+    st.session_state[SETTINGS_MSG] = (kind, text)
+
+
+def _forget_form_values() -> None:
+    """Formular nach Speichern/Zurücksetzen mit den gespeicherten Werten neu aufbauen."""
+    for key in list(st.session_state):
+        if str(key).startswith(_WIDGET_PREFIXES):
+            del st.session_state[key]
+
+
+def _number(spec: settings.Setting, current: Any) -> Any:
+    """Zahlenfeld; Anteile werden in Prozent angezeigt und als Anteil (0–1) zurückgegeben."""
+    if spec.kind == "pct":
+        pct = st.number_input(
+            f"{spec.label} (%)", 0, 100, round(current * 100), step=1, key=f"set_{spec.key}"
+        )
+        return current if pct == round(current * 100) else round(pct / 100, 4)  # unverändert: exakt
+    return st.number_input(
+        spec.label,
+        min_value=min(spec.lo, current),  # die Datei darf z. B. einen kürzeren Takt haben
+        max_value=max(spec.hi, current),
+        value=current,
+        step=1,
+        key=f"set_{spec.key}",
+    )
+
+
+def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datetime) -> None:
+    """Alarme, Mail-Empfänger, Takt und Betriebszeit einstellen; Testmail; Änderungsprotokoll."""
+    msg = st.session_state.pop(SETTINGS_MSG, None)
+    eff = settings.apply(conn, file_cfg)
+    mail = settings.mail_config(conn, config.mail_config())
+    with st.expander("Alarme & Benachrichtigung", expanded=msg is not None):
+        if msg:
+            {"success": st.success, "error": st.error}[msg[0]](msg[1])
+        if not (mail.host and mail.sender):
+            st.warning(
+                "Mailversand nicht eingerichtet: SMTP-Zugang in /etc/rmv-monitor/monitor.env eintragen "
+                "(siehe docs/betrieb.md). Bis dahin stehen Alarme nur hier im Dashboard."
+            )
+        elif not mail.recipients:
+            st.warning("Keine Mail-Empfänger eingetragen – unten eintragen.")
+        else:
+            st.info(f"Mailversand über {mail.host}:{mail.port} an {len(mail.recipients)} Empfänger.")
+
+        current = settings.current_values(eff, mail)
+        with st.form("alarm_settings"):
+            st.markdown("**Alarmarten**")
+            for kind in config.ALERT_KINDS:
+                c1, c2, c3 = st.columns([3, 1, 1])
+                c1.write(alerts.KIND_LABELS[kind])
+                c2.checkbox("aktiv", value=kind not in eff.alerts.off_kinds, key=f"on_{kind}")
+                c3.checkbox("per Mail", value=kind in eff.alerts.mail_kinds, key=f"mail_{kind}")
+            st.markdown("**Schwellen**")
+            numeric = [
+                s for s in settings.SETTINGS if s.key.startswith("alerts.") and s.kind in ("int", "pct")
+            ]
+            cols = st.columns(2)
+            values: dict[str, Any] = {}
+            for i, spec in enumerate(numeric):
+                with cols[i % 2]:
+                    values[spec.key] = _number(spec, current[spec.key])
+            st.markdown("**Mail-Empfänger**")
+            values["mail.recipients"] = st.text_input(
+                "Adressen, mit Komma getrennt (leer = MAIL_TO aus monitor.env)",
+                value=", ".join(current["mail.recipients"]),
+                key="set_mail.recipients",
+            )
+            st.markdown("**Messtakt und Betriebszeit**")
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                values["schedule.interval_min"] = _number(
+                    settings.BY_KEY["schedule.interval_min"], current["schedule.interval_min"]
+                )
+            values["schedule.start"] = c2.time_input(
+                "Betriebszeit von", current["schedule.start"], step=300, key="set_schedule.start"
+            )
+            values["schedule.end"] = c3.time_input(
+                "Betriebszeit bis", current["schedule.end"], step=300, key="set_schedule.end"
+            )
+            values["schedule.weekdays"] = st.multiselect(
+                "Wochentage",
+                list(settings.WEEKDAYS),
+                default=list(current["schedule.weekdays"]),
+                format_func=lambda d: settings.WEEKDAYS[d],
+                key="set_schedule.weekdays",
+            )
+            st.caption(
+                "Messtakt im Dashboard mindestens 10 min (Last auf rmv.de). Gilt ab dem nächsten Takt."
+            )
+            if st.form_submit_button("Speichern"):
+                values["alerts.off_kinds"] = [
+                    k for k in config.ALERT_KINDS if not st.session_state[f"on_{k}"]
+                ]
+                values["alerts.mail_kinds"] = [k for k in config.ALERT_KINDS if st.session_state[f"mail_{k}"]]
+                try:
+                    changed = settings.save_form(conn, file_cfg, values, now, file_mail=config.mail_config())
+                except settings.SettingError as exc:
+                    _settings_flash("error", f"Nicht gespeichert: {exc}")
+                else:
+                    n = len(changed)
+                    _settings_flash(
+                        "success",
+                        "Keine Änderung."
+                        if not n
+                        else f"{n} Einstellung{'en' if n != 1 else ''} gespeichert.",
+                    )
+                    _forget_form_values()
+                st.rerun()
+
+        c1, c2 = st.columns(2)
+        if c1.button("Testmail senden", key="test_mail"):
+            if not mail.configured:
+                _settings_flash(
+                    "error", "Mailversand nicht eingerichtet (SMTP-Zugang oder Empfänger fehlen)."
+                )
+            else:
+                try:
+                    mailer.send_mail(
+                        mail,
+                        "[RMV-Monitor] Testmail",
+                        "Diese Testmail aus dem Dashboard bestätigt, dass der Mailversand funktioniert.",
+                    )
+                except Exception as exc:  # Meldung des Mailservers anzeigen (enthält kein Passwort)
+                    _settings_flash("error", f"Testmail fehlgeschlagen: {type(exc).__name__}: {exc}")
+                else:
+                    _settings_flash("success", f"Testmail gesendet an {len(mail.recipients)} Empfänger.")
+            st.rerun()
+        if c2.button("Alle Einstellungen auf Standard (monitor.toml)", key="reset_settings"):
+            n = settings.reset_all(conn, now)
+            _forget_form_values()
+            _settings_flash("success", f"{n} Einstellungen zurückgesetzt – es gilt monitor.toml.")
+            st.rerun()
+
+        st.markdown("**Änderungsprotokoll**")
+        history = settings.history(conn)
+        if history:
+            st.dataframe(
+                [
+                    {
+                        "Zeit": e.ts.astimezone(file_cfg.tz).strftime("%d.%m.%Y %H:%M"),
+                        "Einstellung": e.label,
+                        "vorher": e.old,
+                        "nachher": e.new,
+                    }
+                    for e in history
+                ],
+                hide_index=True,
+                use_container_width=True,
+            )
+        else:
+            st.caption("Noch keine Änderungen – es gilt monitor.toml.")
+
+
+def alarm_history(rows: list[sqlite3.Row], tz: tzinfo, now: datetime) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        start = db.from_db_ts(r["first_ts"])
+        end = db.from_db_ts(r["resolved_ts"]) if r["resolved_ts"] else None
+        out.append(
+            {
+                "Art": alerts.KIND_LABELS.get(r["kind"], r["kind"]),
+                "Betrifft": r["subject"],
+                "Beginn": start.astimezone(tz).strftime("%d.%m. %H:%M"),
+                "Ende": end.astimezone(tz).strftime("%d.%m. %H:%M") if end else "aktiv",
+                "Dauer": alerts.duration_text((end or now) - start),
+                "per Mail": "ja" if r["last_sent_ts"] else "nein",
+                "Details": r["detail"],
+            }
+        )
+    return out
+
+
 def main() -> None:
     st.set_page_config(page_title="RMV Echtzeit-Monitoring", layout="wide")
     st.title("RMV Echtzeit-Monitoring")
@@ -167,9 +345,11 @@ def main() -> None:
         return
     path = config.db_path()
     tz = cfg.tz
+    file_cfg = cfg
     with db.opened(path) as conn:  # legt die Datenbank an, falls der Collector noch nie lief
         manage_stops(conn, datetime.now(tz))
-        cfg, _pending = stops.effective(conn, cfg)
+        alarm_settings(conn, file_cfg, datetime.now(tz))
+        cfg, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
         entries = stops.list_stops(conn)
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
 
@@ -199,6 +379,7 @@ def main() -> None:
             s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in chosen
         ]
         active = alerts.active_alerts(conn)
+        history_rows = alerts.recent_alerts(conn, datetime.now(tz) - timedelta(days=7))
         lights = stop_lights(conn, entries, tz, datetime.now(tz))
         runs = metrics.recent_runs(conn, datetime.now(tz) - timedelta(hours=24))
         last = db.last_run_ts(conn)
@@ -275,7 +456,14 @@ def main() -> None:
     else:
         st.info("Keine Fahrten im gewählten Zeitraum.")
 
-    tab_op, tab_line, tab_stop, tab_runs = st.tabs(["Betreiber", "Linien", "Abfahrtsorte", "Messungen 24 h"])
+    tab_op, tab_line, tab_stop, tab_runs, tab_alerts = st.tabs(
+        ["Betreiber", "Linien", "Abfahrtsorte", "Messungen 24 h", "Alarme 7 Tage"]
+    )
+    with tab_alerts:
+        st.caption("Aktive und in den letzten 7 Tagen behobene Alarme (je Alarm die letzte Störung).")
+        st.dataframe(
+            alarm_history(history_rows, tz, datetime.now(tz)), hide_index=True, use_container_width=True
+        )
     with tab_op:
         st.dataframe(
             _rows(metrics.quote_by(states, "operator"), "Betreiber"),

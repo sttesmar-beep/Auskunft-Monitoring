@@ -105,7 +105,11 @@ def test_state_new_reminder_resolved(conn: sqlite3.Connection, cfg: Config) -> N
     assert step(T0 + timedelta(hours=27), []).empty
     assert step(T0 + timedelta(hours=28), [f]).new == [f]  # erneut aufgetreten
     assert len(sent) == 4
-    assert "Linie 'Ö' 50%_;" in sent[0][1] and "1 neu" in sent[0][0]
+    assert sent[0][0] == "[RMV-Monitor] ALARM: Ausfall Echtzeit – Linie 'Ö' 50%_;"
+    assert "Linie 'Ö' 50%_;" in sent[0][1]
+    assert sent[1][0] == "[RMV-Monitor] ALARM (weiterhin): Ausfall Echtzeit – Linie 'Ö' 50%_;"
+    assert sent[2][0] == "[RMV-Monitor] OK: Ausfall Echtzeit behoben – Linie 'Ö' 50%_;"
+    assert "Dauer 1 d 2 h" in sent[2][1]
 
 
 def test_mail_failure_retries(conn: sqlite3.Connection, cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -236,3 +240,103 @@ def test_no_rt_all_independent_of_stop_rule(conn: sqlite3.Connection, cfg: Confi
     assert no_rt_keys(conn, cfg, last) == {"no_rt_all"}
     f = next(f for f in alerts.evaluate(conn, quiet(cfg), last) if f.kind == "no_rt_all")
     assert "seit mindestens 15 min" in f.detail
+
+
+class Outbox:
+    def __init__(self) -> None:
+        self.mails: list[tuple[str, str]] = []
+
+    def __call__(self, subject: str, body: str) -> None:
+        self.mails.append((subject, body))
+
+    def subjects(self) -> list[str]:
+        return [m[0] for m in self.mails]
+
+
+def active_keys(conn: sqlite3.Connection) -> set[str]:
+    return {r["key"] for r in alerts.active_alerts(conn)}
+
+
+def test_off_kinds(conn: sqlite3.Connection, cfg: Config) -> None:
+    stop = cfg.stops[0].id
+    last = board_runs(conn, stop, T0, "NNN")
+    off = replace(cfg, alerts=replace(cfg.alerts, off_kinds=("no_rt_stop",)))
+    assert no_rt_keys(conn, cfg, last) == {f"no_rt_stop:{stop}"}
+    assert no_rt_keys(conn, off, last) == set()
+
+
+def test_only_mail_kinds_are_mailed(
+    conn: sqlite3.Connection, cfg: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nicht ausgewählte Alarmarten nur im Dashboard; wird die Art später ausgewählt, kommt die Mail."""
+    found = [alerts.Finding("outage:line:Bus 1", "outage", "Linie Bus 1", "d")]
+    monkeypatch.setattr(alerts, "evaluate", lambda *_a: found)
+    out = Outbox()
+    assert cfg.alerts.mail_kinds == ("collector", "no_rt_stop", "no_rt_all")
+    alerts.run_alerts(conn, cfg, T0, out)
+    alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=10), out)
+    assert out.mails == [] and active_keys(conn) == {"outage:line:Bus 1"}
+    found.append(alerts.Finding("collector:1", "collector", "Halt", "Timeout"))
+    alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=20), out)
+    assert out.subjects() == ["[RMV-Monitor] ALARM: Erfassung gestört – Halt"]
+    more = replace(cfg, alerts=replace(cfg.alerts, mail_kinds=("collector", "outage")))
+    alerts.run_alerts(conn, more, T0 + timedelta(minutes=30), out)
+    assert out.subjects()[-1] == "[RMV-Monitor] ALARM: Ausfall Echtzeit – Linie Bus 1"
+    found.clear()
+    alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=40), out)  # behoben: nur die gemailten melden
+    assert out.subjects()[-1] == "[RMV-Monitor] OK: 2 Alarme behoben"
+
+
+def test_ok_only_when_realtime_is_seen_again(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Gestörte Messungen beenden den Alarm nicht – erst eine angezeigte Prognose („Echtzeit wieder da“)."""
+    stop = cfg.stops[0]
+    out = Outbox()
+    last = board_runs(conn, stop.id, T0, "NNN")
+    alerts.run_alerts(conn, cfg, last, out)
+    assert out.subjects() == [f"[RMV-Monitor] ALARM: Keine Echtzeit an Haltestelle – {stop.name} ({stop.id})"]
+    for i in (3, 4):  # Messungen gestört: kein falsches „behoben“
+        last = board_runs(conn, stop.id, T0 + timedelta(minutes=10 * i), "F")
+        alerts.run_alerts(conn, cfg, last, out)
+        assert len(out.mails) == 1 and f"no_rt_stop:{stop.id}" in active_keys(conn)
+    detail = next(r["detail"] for r in alerts.active_alerts(conn) if r["kind"] == "no_rt_stop")
+    assert "noch keine Prognose" in detail
+    last = board_runs(conn, stop.id, T0 + timedelta(minutes=50), "R")
+    alerts.run_alerts(conn, cfg, last, out)
+    subject, body = out.mails[-1]
+    assert subject == f"[RMV-Monitor] OK: Echtzeit wieder da – {stop.name} ({stop.id})"
+    assert "Dauer 30 min" in body and "16.12. 10:20 bis 10:50" in body
+    assert active_keys(conn) == set()
+
+
+def test_ok_for_all_stops_when_any_stop_has_realtime(conn: sqlite3.Connection, cfg: Config) -> None:
+    from rmv_monitor.config import Stop
+
+    cfg = quiet(replace(cfg, stops=(Stop("A1", "A-Halt"), Stop("B2", "B-Halt"))))
+    out = Outbox()
+    board_runs(conn, "A1", T0, "NNN")
+    last = board_runs(conn, "B2", T0, "NNN")
+    alerts.run_alerts(conn, cfg, last, out)
+    assert active_keys(conn) == {"no_rt_all", "no_rt_stop:A1", "no_rt_stop:B2"}
+    assert out.subjects() == ["[RMV-Monitor] ALARM: 3 neu"]
+    for i in (3, 4):
+        board_runs(conn, "A1", T0 + timedelta(minutes=10 * i), "F")
+        last = board_runs(conn, "B2", T0 + timedelta(minutes=10 * i), "F")
+        alerts.run_alerts(conn, cfg, last, out)
+    assert len(out.mails) == 1 and len(active_keys(conn)) == 3
+    board_runs(conn, "A1", T0 + timedelta(minutes=50), "R")
+    last = board_runs(conn, "B2", T0 + timedelta(minutes=50), "N")
+    alerts.run_alerts(conn, cfg, last, out)
+    assert out.subjects()[-1] == "[RMV-Monitor] OK: 2 Alarme behoben"
+    assert "[OK: Echtzeit wieder da] alle Haltestellen" in out.mails[-1][1]
+    assert active_keys(conn) == {"no_rt_stop:B2"}
+
+
+def test_switched_off_rule_resolves(conn: sqlite3.Connection, cfg: Config) -> None:
+    stop = cfg.stops[0].id
+    out = Outbox()
+    last = board_runs(conn, stop, T0, "NNN")
+    alerts.run_alerts(conn, cfg, last, out)
+    off = replace(cfg, alerts=replace(cfg.alerts, no_rt_stop_minutes=0))
+    alerts.run_alerts(conn, off, last + timedelta(minutes=10), out)
+    assert active_keys(conn) == set()
+    assert out.subjects()[-1].startswith("[RMV-Monitor] OK:")
