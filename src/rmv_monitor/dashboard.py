@@ -116,10 +116,14 @@ def stop_lights(
 # Farben mit weißer Schrift und Schatten: lesbar im hellen und im dunklen Design.
 _HEX_CSS = (
     "<style>"
-    ".hex-wabe{overflow-x:auto;padding:4px 0 18px 0}"
-    ".hex-row{display:flex;gap:6px;width:max-content}"
-    ".hex-row:nth-child(even){margin-left:83px}"  # halbe Kachel + halber Abstand: Spitzen greifen ineinander
-    ".hex-row+.hex-row{margin-top:-40px}"
+    # Wabe ohne feste Reihen: der Browser bricht nach verfügbarer Breite um. Kachel 160×184, Abstand 3px;
+    # Reihen überlappen um ein Viertel der Höhe (Reihenabstand 184 + 6 − 46 = 144px). Ein Platzhalter mit
+    # shape-outside rückt jede zweite Reihe um eine halbe Kachel + Abstand (83px) ein; Muster alle 2 Reihen.
+    ".hex-main{display:flex}"
+    ".hex-wabe{flex:1;min-width:0;font-size:0;padding:4px 0 46px 0}"
+    ".hex-wabe::before{content:'';width:83px;float:left;height:120%;"
+    "shape-outside:repeating-linear-gradient(#0000 0 285px,#000 0 288px)}"
+    ".hex-wabe>div{display:inline-flex;vertical-align:top;margin:3px 3px -43px 3px}"
     ".hex{width:160px;height:184px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);"
     "display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;"
     "padding:40px 22px;box-sizing:border-box;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.85);"
@@ -137,7 +141,6 @@ _HEX_CSS = (
     ".hex-alarm>.hex{width:146px;height:168px;padding:38px 18px}"
     "</style>"
 )
-HEX_PER_ROW = 5  # Kacheln je Wabenreihe (jede zweite Reihe versetzt)
 _HEX_TEXT = {
     "no_rt": "keine Prognose",
     "no_departures": "keine Abfahrten",
@@ -186,13 +189,7 @@ def hex_tiles(lights: list[StopLight], alarmed: set[str] | frozenset[str] = froz
             + "</div>"
         )
         tiles.append(f'<div class="hex-alarm">{tile}</div>' if alarm else tile)
-    rows = ["".join(tiles[i : i + HEX_PER_ROW]) for i in range(0, len(tiles), HEX_PER_ROW)]
-    return (
-        _HEX_CSS
-        + '<div class="hex-wabe">'
-        + "".join(f'<div class="hex-row">{r}</div>' for r in rows)
-        + "</div>"
-    )
+    return _HEX_CSS + '<div class="hex-main"><div class="hex-wabe">' + "".join(tiles) + "</div></div>"
 
 
 # Statusfarben (fest): kritisch #dc3c3d, gut #0aac23, Warnung #fbb315 – immer mit Symbol und Text.
@@ -224,6 +221,33 @@ def alarm_banner(active: list[sqlite3.Row], now: datetime) -> str:
         )
     head = f"⚠ {n} aktiver Alarm" if n == 1 else f"⚠ {n} aktive Alarme"
     return _BANNER_CSS + f'<div class="alarm-block"><h3>{head}</h3><ul>{"".join(items)}</ul></div>'
+
+
+_KPI_CSS = (
+    "<style>"
+    # höchstens 2 je Reihe (40 %), bei unter 150px Platz je Zahl untereinander
+    ".kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(150px,40%),1fr));"
+    "gap:10px 18px;margin:4px 0}"
+    ".kpi div{min-width:0}.kpi span{display:block;font-size:.85rem;opacity:.75}"
+    ".kpi b{display:block;font-size:2.1rem;font-weight:400;line-height:1.2;white-space:nowrap}"
+    "</style>"
+)
+
+
+def kpi_tiles(total: metrics.QuoteRow) -> str:
+    """Kennzahlen des Zeitraums; bricht nach verfügbarer Breite um (2×2 oder untereinander)."""
+    items = (
+        ("Echtzeitquote", _pct(total.quote)),
+        ("Fahrten", _int(total.eligible)),
+        ("ohne Echtzeit", _int(total.without_rt)),
+        ("Ausfälle", _int(total.cancelled)),
+    )
+    return (
+        _KPI_CSS
+        + '<div class="kpi">'
+        + "".join(f"<div><span>{k}</span><b>{v}</b></div>" for k, v in items)
+        + "</div>"
+    )
 
 
 _CYCLE_CSS = (
@@ -891,7 +915,7 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
 
     st.markdown(alarm_banner(active, now), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
 
-    left, right = st.columns([2, 1], gap="medium")
+    left, right = st.columns([3, 1], gap="medium")
     with left:
         st.subheader("Echtzeit je Haltestelle (letzte Messung)")
         if lights:
@@ -908,11 +932,7 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
     with right:
         total = metrics.overall(states)
         st.subheader(f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}")
-        r1, r2 = st.columns(2), st.columns(2)
-        r1[0].metric("Echtzeitquote", _pct(total.quote))
-        r1[1].metric("Fahrten", _int(total.eligible))
-        r2[0].metric("ohne Echtzeit", _int(total.without_rt))
-        r2[1].metric("Ausfälle", _int(total.cancelled))
+        st.markdown(kpi_tiles(total), unsafe_allow_html=True)  # nur Zahlen, keine freien Texte
         st.markdown(cycle_card(load), unsafe_allow_html=True)
         if last:
             st.caption(f"Letzte Messung: {last.astimezone(tz):%d.%m.%Y %H:%M}")

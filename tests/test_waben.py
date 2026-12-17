@@ -48,14 +48,20 @@ def test_tiles_status_fill_and_escaping(conn: sqlite3.Connection) -> None:
     assert "\n\n" not in html and not re.search(r"\n {4}", html)  # Markdown würde sonst Code-Blöcke bilden
 
 
-def test_tiles_honeycomb_rows(conn: sqlite3.Connection) -> None:
-    """Wabe: Reihen zu je HEX_PER_ROW Kacheln (jede zweite Reihe per CSS versetzt)."""
-    for i in range(dashboard.HEX_PER_ROW + 2):
+def test_tiles_honeycomb_fills_width(conn: sqlite3.Connection) -> None:
+    """Wabe ohne feste Reihen: alle Kacheln in einem Behälter, der Browser bricht nach Breite um.
+
+    Der Versatz jeder zweiten Reihe kommt aus einem Platzhalter mit shape-outside (reines CSS).
+    """
+    for i in range(12):
         _entry(conn, f"Halt {i}", str(i + 1))
-    html = dashboard.hex_tiles(dashboard.stop_light_data(conn, stops.list_stops(conn), TZ, NOW))
-    rows = html.split('<div class="hex-row">')[1:]
-    assert [r.count('class="hex ') for r in rows] == [dashboard.HEX_PER_ROW, 2]
-    assert ".hex-row:nth-child(even){margin-left" in html
+    _entry(conn, "Alarm-Halt", "99")
+    html = dashboard.hex_tiles(dashboard.stop_light_data(conn, stops.list_stops(conn), TZ, NOW), {"99"})
+    assert "hex-row" not in html and html.count('<div class="hex-wabe">') == 1
+    tiles = html.split('<div class="hex-wabe">')[1]
+    assert tiles.count('class="hex ') == 13 and tiles.count('class="hex-alarm"') == 1
+    assert "shape-outside" in html and ".hex-wabe::before" in html
+    assert ".hex-wabe>div" in html  # Kachel und Alarmrahmen sind gleich große Elemente der Wabe
 
 
 def test_tiles_empty() -> None:

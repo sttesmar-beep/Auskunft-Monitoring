@@ -229,3 +229,18 @@ def test_heatmap_chart_uses_mode_colours() -> None:
     dark = str(dashboard.heatmap_chart(rows, 0.8, dark=True, days=1).to_dict())
     light = str(dashboard.heatmap_chart(rows, 0.8, dark=False, days=1).to_dict())
     assert "#383838" in dark and "#383838" not in light and "#efefef" in light
+
+
+def test_kpi_tiles_wrap_and_format() -> None:
+    """Kennzahlen als Block, der nach Breite umbricht (2×2 oder untereinander) – nichts wird abgeschnitten."""
+    html = dashboard.kpi_tiles(metrics.QuoteRow("gesamt", trips=60354, with_rt=53342, cancelled=615))
+    assert "auto-fit" in html and "minmax(" in html
+    assert "89,3 %" in html and "59.739" in html and "6.397" in html and "615" in html
+    assert (
+        html.index("Echtzeitquote")
+        < html.index("Fahrten")
+        < html.index("ohne Echtzeit")
+        < html.index("Ausfälle")
+    )
+    assert "\n\n" not in html
+    assert "–" in dashboard.kpi_tiles(metrics.QuoteRow("gesamt", 0, 0, 0))  # keine Fahrten

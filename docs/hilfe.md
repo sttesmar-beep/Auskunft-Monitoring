@@ -58,7 +58,8 @@ Ganz oben die **aktiven Alarme**: gibt es welche, ein roter Block über die voll
 Alarm Art, Betroffenes und Dauer; Maus darauf zeigt Details), sonst eine schmale grüne Zeile „✓ Keine aktiven
 Alarme“.
 
-Darunter links die **Wabe**: eine Sechseck-Kachel je Haltestelle nach der letzten Messung. Farbe: 🟢 mindestens eine
+Darunter links die **Wabe**: eine Sechseck-Kachel je Haltestelle nach der letzten Messung. Sie nutzt die
+verfügbare Breite: Auf breiten Bildschirmen stehen mehr Kacheln je Reihe, auf schmalen weniger. Farbe: 🟢 mindestens eine
 Prognose auf der Tafel, 🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle,
 noch keine Messung). Bei Grün zeigt der **Füllstand** von unten den Anteil der Abfahrten mit Prognose (hell = mit
 Prognose, dunkel = ohne). Hat eine Haltestelle einen aktiven Alarm (keine Echtzeit, Erfassung gestört oder
@@ -66,7 +67,7 @@ unplausibel), bekommt die Kachel einen **roten Rand** und „⚠ Alarm“. Maus 
 (z. B. Fehlertext); die Tabelle mit allen Details steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen
 „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
 
-Rechts die Kennzahlen für den gewählten Zeitraum und die Kachel **Messrunde**: wie lange eine Runde über alle
+Rechts die Kennzahlen für den gewählten Zeitraum (2×2, bei wenig Platz untereinander) und die Kachel **Messrunde**: wie lange eine Runde über alle
 Haltestellen dauert (letzte Messdauer je Haltestelle + Pausen, dieselbe Schätzung wie der Alarm „Messrunde zu
 lang“), im Verhältnis zum Takt. ✓ grün unter 60 %, ⚠ gelb bis zur Grenze (Einstellung „Messrunde zu lang“,
 Standard 80 %; ist der Alarm aus, gilt 100 %), ⛔ rot darüber. „Platz für ca. N weitere Haltestellen“ rechnet mit
