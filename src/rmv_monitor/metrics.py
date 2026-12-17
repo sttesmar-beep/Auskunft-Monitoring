@@ -63,6 +63,7 @@ DIMENSIONS: dict[str, Callable[[TripState], str]] = {
     "stop": lambda s: s.from_stop or s.stop_id,
     "line": lambda s: line_label(s.line, s.operator),
     "operator": lambda s: s.operator or UNKNOWN,
+    "query_stop": lambda s: s.stop_id,  # abgefragte Haltestelle (HAFAS-ID)
 }
 
 
@@ -320,6 +321,16 @@ def stop_status(run: StopRun | None) -> str:
     return "ok" if run.with_rt else "no_rt"
 
 
+def _last_durations(conn: sqlite3.Connection, since: datetime) -> dict[str, float]:
+    """Dauer der letzten Messung je Haltestelle seit `since` (Sekunden)."""
+    rows = conn.execute(
+        "SELECT r.stop_id, r.duration_s FROM runs r WHERE r.id IN "
+        "(SELECT MAX(id) FROM runs WHERE run_ts >= ? GROUP BY stop_id) ORDER BY r.stop_id",
+        (to_db_ts(since),),
+    ).fetchall()
+    return {r["stop_id"]: r["duration_s"] or 0.0 for r in rows}
+
+
 def cycle_estimate_s(
     conn: sqlite3.Connection, stop_ids: Iterable[str], pause_s: float, since: datetime
 ) -> float | None:
@@ -328,15 +339,76 @@ def cycle_estimate_s(
     None, wenn es seit `since` keine Messung dieser Haltestellen gibt.
     """
     ids = set(stop_ids)
-    rows = conn.execute(
-        "SELECT r.stop_id, r.duration_s FROM runs r WHERE r.id IN "
-        "(SELECT MAX(id) FROM runs WHERE run_ts >= ? GROUP BY stop_id) ORDER BY r.stop_id",
-        (to_db_ts(since),),
-    ).fetchall()
-    durations = [r["duration_s"] or 0.0 for r in rows if r["stop_id"] in ids]
+    durations = [d for sid, d in _last_durations(conn, since).items() if sid in ids]
     if not durations:
         return None
     return round(sum(durations) + pause_s * (len(ids) - 1), 2)
+
+
+CYCLE_WARN_SHARE = 0.6  # ab diesem Anteil des Takts gelb (Grenze = Alarm „Messrunde zu lang“)
+
+
+@dataclass(frozen=True)
+class CycleLoad:
+    """Auslastung des Messtakts: wie lange dauert eine Runde, wie viele Haltestellen passen noch hinein."""
+
+    cycle_s: float  # geschätzte Messrunde (wie cycle_estimate_s)
+    interval_s: float  # Messtakt
+    stops: int  # abgefragte Haltestellen
+    avg_stop_s: float  # Ø Dauer der letzten Messung je Haltestelle
+    pause_s: float  # Pause zwischen zwei Haltestellen
+    limit_share: float = 0.8  # Grenze als Anteil des Takts (= alerts.slow_cycle_share; aus → 100 %)
+
+    @property
+    def share(self) -> float:
+        return self.cycle_s / self.interval_s
+
+    @property
+    def free_stops(self) -> int:
+        """So viele Haltestellen passen noch hinein, bis die Runde die Grenze erreicht (nie negativ)."""
+        per_stop = max(self.avg_stop_s + self.pause_s, 1.0)
+        return max(int((self.limit_share * self.interval_s - self.cycle_s) // per_stop), 0)
+
+    @property
+    def level(self) -> str:
+        """ok (unter 60 %), warn (bis zur Grenze), high (über der Grenze)."""
+        if self.share > self.limit_share:
+            return "high"
+        return "warn" if self.share >= CYCLE_WARN_SHARE else "ok"
+
+
+def cycle_load(
+    conn: sqlite3.Connection,
+    stop_ids: Iterable[str],
+    pause_s: float,
+    interval_min: int,
+    limit_share: float,
+    since: datetime,
+) -> CycleLoad | None:
+    """Messrunde und freie Kapazität; None ohne Messung. limit_share 0 (Alarm aus) zählt als 100 %."""
+    ids = set(stop_ids)
+    cycle = cycle_estimate_s(conn, ids, pause_s, since)
+    if cycle is None:
+        return None
+    durations = [d for sid, d in _last_durations(conn, since).items() if sid in ids]
+    return CycleLoad(
+        cycle_s=cycle,
+        interval_s=interval_min * 60.0,
+        stops=len(ids),
+        avg_stop_s=round(sum(durations) / len(durations), 2),
+        pause_s=pause_s,
+        limit_share=limit_share or 1.0,
+    )
+
+
+def mean_durations(conn: sqlite3.Connection, since: datetime) -> dict[str, float]:
+    """Ø Messdauer je Haltestelle (Sekunden) seit `since`."""
+    rows = conn.execute(
+        "SELECT stop_id, AVG(duration_s) AS avg_s FROM runs WHERE run_ts >= ? AND duration_s IS NOT NULL "
+        "GROUP BY stop_id ORDER BY stop_id",
+        (to_db_ts(since),),
+    ).fetchall()
+    return {r["stop_id"]: round(r["avg_s"], 1) for r in rows}
 
 
 def window(now: datetime, days: float) -> tuple[datetime, datetime]:

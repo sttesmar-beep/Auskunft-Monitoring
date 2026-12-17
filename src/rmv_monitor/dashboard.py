@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import altair as alt
 import streamlit as st
@@ -23,7 +24,13 @@ def _pct(q: float | None) -> str:
     return "–" if q is None else f"{q * 100:.1f} %".replace(".", ",")
 
 
-def _rows(rows: list[metrics.QuoteRow], key_title: str) -> list[dict[str, Any]]:
+def table_rows(
+    rows: list[metrics.QuoteRow], key_title: str, min_trips: int
+) -> tuple[list[dict[str, Any]], int]:
+    """Zeilen ab `min_trips` Fahrten, meiste ohne Echtzeit zuerst; dazu Zahl der ausgeblendeten Zeilen."""
+    shown = sorted(
+        (r for r in rows if r.eligible >= min_trips), key=lambda r: (-r.without_rt, -r.eligible, r.key)
+    )
     return [
         {
             key_title: r.key,
@@ -33,8 +40,8 @@ def _rows(rows: list[metrics.QuoteRow], key_title: str) -> list[dict[str, Any]]:
             "ohne Echtzeit": r.without_rt,
             "Ausfälle": r.cancelled,
         }
-        for r in rows
-    ]
+        for r in shown
+    ], len(rows) - len(shown)
 
 
 @dataclass(frozen=True)
@@ -48,6 +55,7 @@ class StopLight:
     with_rt: int | None
     share: float | None  # Anteil mit Prognose (Füllstand)
     hint: str
+    stop_id: str | None = None  # HAFAS-ID (None = wird eingerichtet)
 
 
 def stop_light_data(
@@ -74,6 +82,7 @@ def stop_light_data(
                 with_rt=last.with_rt if last else None,
                 share=last.rt_share if last else None,
                 hint=(last.error if last and last.error else e.note) or "",
+                stop_id=e.hafas_id,
             )
         )
     return out
@@ -83,6 +92,12 @@ def stop_lights(
     conn: sqlite3.Connection, entries: list[stops.StopEntry], tz: tzinfo, now: datetime
 ) -> list[dict[str, Any]]:
     """Ampel als Tabelle (Seite Haltestellen); fehlende Werte als „–“ statt „None“."""
+    durations = metrics.mean_durations(conn, now - timedelta(days=1))
+
+    def dur(stop_id: str | None) -> str:
+        d = durations.get(stop_id or "")
+        return "–" if d is None else f"{d:g} s".replace(".", ",")
+
     return [
         {
             "Status": metrics.PENDING_LABEL if x.status == "pending" else metrics.STATUS_LABELS[x.status],
@@ -90,6 +105,7 @@ def stop_lights(
             "Letzte Messung": x.last.strftime("%d.%m. %H:%M") if x.last else "",
             "Abfahrten": "–" if x.departures is None else x.departures,
             "mit Echtzeit": "–" if x.with_rt is None else x.with_rt,
+            "Ø Dauer": dur(x.stop_id),
             "Hinweis": x.hint,
         }
         for x in stop_light_data(conn, entries, tz, now)
@@ -115,6 +131,10 @@ _HEX_CSS = (
     ".hex-no_rt{--full:#c62828;--empty:#c62828}"
     ".hex-no_departures,.hex-failed,.hex-no_data{--full:#6b7280;--empty:#6b7280}"
     ".hex-pending{--full:#4b5563;--empty:#4b5563;opacity:.75}"
+    # Alarm: rotes Sechseck dahinter, Kachel etwas kleiner – wirkt wie ein roter Rand
+    ".hex-alarm{width:160px;height:184px;flex:none;display:flex;align-items:center;justify-content:center;"
+    "clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:#dc3c3d}"
+    ".hex-alarm>.hex{width:146px;height:168px;padding:38px 18px}"
     "</style>"
 )
 HEX_PER_ROW = 5  # Kacheln je Wabenreihe (jede zweite Reihe versetzt)
@@ -127,13 +147,27 @@ _HEX_TEXT = {
 }
 
 
-def hex_tiles(lights: list[StopLight]) -> str:
-    """HTML der Kacheln (eine Zeile, ohne Leerzeilen – sonst macht Markdown Code-Blöcke daraus)."""
+def alarmed_stops(active: list[sqlite3.Row]) -> set[str]:
+    """HAFAS-IDs der Haltestellen mit aktivem Alarm (Schlüssel no_rt_stop:/collector:/implausible:<id>)."""
+    out = set()
+    for a in active:
+        kind, _sep, stop_id = str(a["key"]).partition(":")
+        if kind in ("no_rt_stop", "collector", "implausible") and stop_id:
+            out.add(stop_id)
+    return out
+
+
+def hex_tiles(lights: list[StopLight], alarmed: set[str] | frozenset[str] = frozenset()) -> str:
+    """HTML der Kacheln (eine Zeile, ohne Leerzeilen – sonst macht Markdown Code-Blöcke daraus).
+
+    Haltestellen in `alarmed` (HAFAS-IDs) bekommen einen roten Rand und „⚠ Alarm“.
+    """
     if not lights:
         return ""
     tiles = []
     for x in lights:
         fill = 100 if x.status != "ok" else round((x.share or 0) * 100)
+        alarm = x.stop_id is not None and x.stop_id in alarmed
         lines = [f"<b>{html.escape(x.name)}</b>"]
         if x.status in ("ok", "no_rt") and x.departures is not None:
             pct = round((x.share or 0) * 100)
@@ -141,14 +175,17 @@ def hex_tiles(lights: list[StopLight]) -> str:
             lines.append(f"<b>{pct}&nbsp;%</b>")
         else:
             lines.append(_HEX_TEXT.get(x.status, ""))
+        if alarm:
+            lines.append("<b>⚠ Alarm</b>")
         if x.last:
             lines.append(f"<small>{x.last:%H:%M}</small>")
         title = html.escape(" – ".join(t for t in (x.name, x.hint) if t), quote=True)
-        tiles.append(
+        tile = (
             f'<div class="hex hex-{x.status}" style="--fill:{fill}%" title="{title}">'
             + "<br>".join(lines)
             + "</div>"
         )
+        tiles.append(f'<div class="hex-alarm">{tile}</div>' if alarm else tile)
     rows = ["".join(tiles[i : i + HEX_PER_ROW]) for i in range(0, len(tiles), HEX_PER_ROW)]
     return (
         _HEX_CSS
@@ -156,6 +193,166 @@ def hex_tiles(lights: list[StopLight]) -> str:
         + "".join(f'<div class="hex-row">{r}</div>' for r in rows)
         + "</div>"
     )
+
+
+# Statusfarben (fest): kritisch #dc3c3d, gut #0aac23, Warnung #fbb315 – immer mit Symbol und Text.
+_BANNER_CSS = (
+    "<style>"
+    ".alarm-block{background:#dc3c3d;color:#fff;border-radius:8px;padding:12px 18px;margin:0 0 8px 0}"
+    ".alarm-block h3{color:#fff;margin:0 0 6px 0;padding:0;font-size:1.35rem}"
+    ".alarm-block ul{margin:0;padding-left:20px}.alarm-block li{margin:2px 0;font-size:1rem}"
+    ".alarm-block .since{opacity:.85;white-space:nowrap}"
+    ".alarm-none{border-left:6px solid #0aac23;background:rgba(10,172,35,.12);border-radius:6px;"
+    "padding:6px 14px;margin:0 0 8px 0;font-weight:600}"
+    "</style>"
+)
+
+
+def alarm_banner(active: list[sqlite3.Row], now: datetime) -> str:
+    """Aktive Alarme als roter Block über die volle Breite (Texte maskiert); ohne Alarm eine grüne Zeile."""
+    if not active:
+        return _BANNER_CSS + '<div class="alarm-none">✓ Keine aktiven Alarme</div>'
+    n = len(active)
+    items = []
+    for a in active:
+        since = alerts.duration_text(now - db.from_db_ts(a["first_ts"]))
+        label = html.escape(alerts.KIND_LABELS.get(a["kind"], a["kind"]))
+        title = html.escape(str(a["detail"] or ""), quote=True)
+        items.append(
+            f'<li title="{title}"><b>{label}</b> – {html.escape(str(a["subject"]))} '
+            f'<span class="since">· seit {since}</span></li>'
+        )
+    head = f"⚠ {n} aktiver Alarm" if n == 1 else f"⚠ {n} aktive Alarme"
+    return _BANNER_CSS + f'<div class="alarm-block"><h3>{head}</h3><ul>{"".join(items)}</ul></div>'
+
+
+_CYCLE_CSS = (
+    "<style>"
+    ".cyc{border-left:6px solid var(--c);background:var(--bg);border-radius:6px;padding:10px 14px;"
+    "margin-top:8px;line-height:1.45}"
+    ".cyc .big{font-size:1.25rem;font-weight:700}"
+    ".cyc-ok{--c:#0aac23;--bg:rgba(10,172,35,.10)}"
+    ".cyc-warn{--c:#fbb315;--bg:rgba(251,179,21,.12)}"
+    ".cyc-high{--c:#dc3c3d;--bg:rgba(220,60,61,.12)}"
+    ".cyc-none{--c:#9c9c9c;--bg:rgba(156,156,156,.10)}"
+    "</style>"
+)
+_CYCLE_ICON = {"ok": "✓", "warn": "⚠", "high": "⛔"}
+
+
+def _num(x: float) -> str:
+    return f"{x:.0f}"
+
+
+def cycle_card(load: metrics.CycleLoad | None) -> str:
+    """Kachel „Messrunde“: Dauer im Verhältnis zum Takt, Ø je Haltestelle und Platz für weitere."""
+    if load is None:
+        return _CYCLE_CSS + '<div class="cyc cyc-none"><b>Messrunde</b><br>noch keine Messung</div>'
+    m, sec = divmod(round(load.cycle_s), 60)
+    pct = round(load.share * 100)
+    interval = f"{load.interval_s / 60:g}"
+    limit = round(load.limit_share * 100)
+    if load.level == "high":
+        room = "über der Grenze – Takt verlängern oder Haltestellen reduzieren"
+    else:
+        room = f"→ Platz für ca. {load.free_stops} weitere Haltestellen"
+    return _CYCLE_CSS + (
+        f'<div class="cyc cyc-{load.level}"><b>{_CYCLE_ICON[load.level]} Messrunde</b><br>'
+        f'<span class="big">{m}:{sec:02d} min</span> von {interval} min Takt ({pct}&nbsp;%)<br>'
+        f"Ø {_num(load.avg_stop_s)} s je Haltestelle + {_num(load.pause_s)} s Pause · "
+        f"{load.stops} Haltestellen · Grenze {limit}&nbsp;% des Takts<br><b>{room}</b></div>"
+    )
+
+
+HEAT_MIN_TRIPS = 3  # Zellen mit weniger Fahrten: keine Farbe (Quote nicht aussagekräftig)
+HEAT_DIMENSIONS = {"Haltestelle": "query_stop", "Betreiber": "operator"}
+
+
+def heatmap_rows(
+    states: list[metrics.TripState], tz: ZoneInfo, dimension: str, names: dict[str, str], min_trips: int
+) -> list[dict[str, Any]]:
+    """Quote je Zeile (Haltestelle bzw. Betreiber) und Stunde; zu wenige Fahrten → Quote None, wenig=True."""
+    out = []
+    for start, key, r in metrics.timeseries(states, tz, bucket="hour", dimension=dimension):
+        few = r.eligible < min_trips
+        out.append(
+            {
+                "Zeile": names.get(key, key),
+                "Stunde": start.replace(tzinfo=None).isoformat(),
+                "Quote %": None if few or r.quote is None else round(r.quote * 100, 1),
+                "Fahrten": r.eligible,
+                "mit Echtzeit": r.with_rt,
+                "wenig": few,
+            }
+        )
+    return sorted(out, key=lambda x: (x["Zeile"], x["Stunde"]))
+
+
+def heatmap_order(rows: list[dict[str, Any]]) -> list[str]:
+    """Zeilen der Heatmap: niedrigste Quote im Zeitraum oben (gewichtet nach Fahrten)."""
+    totals: dict[str, list[int]] = {}
+    for r in rows:
+        t = totals.setdefault(r["Zeile"], [0, 0])
+        t[0] += r["mit Echtzeit"]
+        t[1] += r["Fahrten"]
+    return sorted(totals, key=lambda k: (totals[k][0] / totals[k][1] if totals[k][1] else 2.0, k))
+
+
+# Divergierend um die Vergleichsquote (alerts.outage_baseline_quote): darunter rot, darüber blau,
+# graue Mitte.
+_HEAT_COLOURS = {
+    True: ["#eb6263", "#383838", "#338ced"],  # dunkles Design: Flächen #191919
+    False: ["#ec4647", "#efefef", "#257de0"],  # helles Design: Flächen #ffffff
+}
+
+
+def heat_scale(baseline: float, dark: bool) -> alt.Scale:
+    return alt.Scale(domain=[0, round(baseline * 100), 100], range=_HEAT_COLOURS[dark], clamp=True)
+
+
+def heatmap_chart(
+    rows: list[dict[str, Any]], baseline: float, dark: bool, days: int
+) -> alt.LayerChart | alt.FacetChart:
+    """Heatmap Zeile × Stunde; Zellen mit zu wenigen Fahrten nur gestrichelt umrandet, Tooltip je Zelle."""
+    order = heatmap_order(rows)
+    x = alt.X(
+        "yearmonthdatehours(Stunde):T",
+        title=None,
+        axis=alt.Axis(
+            format="%H" if days == 1 else "%d.%m.",  # %a wäre englisch
+            labelAngle=0,
+            tickCount="hour" if days == 1 else "day",
+            grid=False,
+        ),
+    )
+    y = alt.Y("Zeile:N", title=None, sort=order, axis=alt.Axis(labelLimit=280))
+    tooltip = [
+        alt.Tooltip("Zeile:N", title="Zeile"),
+        alt.Tooltip("yearmonthdatehours(Stunde):T", title="Stunde", format="%d.%m. %H:00"),
+        alt.Tooltip("Quote %:Q", title="Echtzeitquote %"),
+        alt.Tooltip("Fahrten:Q", title="Fahrten"),
+        alt.Tooltip("mit Echtzeit:Q", title="mit Echtzeit"),
+    ]
+    base = alt.Chart(alt.Data(values=rows))  # type: ignore[no-untyped-call]
+    legend = alt.Legend(title="Echtzeitquote %", orient="top", gradientLength=320)
+    cells = (
+        base.transform_filter("!datum.wenig")
+        .mark_rect(
+            stroke="#191919" if dark else "#ffffff", strokeWidth=2 if days == 1 else 0.5, cornerRadius=2
+        )
+        .encode(
+            x=x,
+            y=y,
+            tooltip=tooltip,
+            color=alt.Color("Quote %:Q", scale=heat_scale(baseline, dark), legend=legend),
+        )
+    )
+    few = (
+        base.transform_filter("datum.wenig")
+        .mark_rect(fillOpacity=0, stroke="#9c9c9c", strokeDash=[2, 2], strokeWidth=1)
+        .encode(x=x, y=y, tooltip=tooltip)
+    )
+    return alt.layer(cells, few).properties(height=alt.Step(26))
 
 
 def _flash(kind: str, text: str) -> None:
@@ -623,12 +820,25 @@ def main() -> None:
     overview(cfg, path, entries)
 
 
+def _dark() -> bool:
+    """Dunkles Design? Feste Vorgabe des Servers (theme.base) geht vor, sonst die Einstellung des Browsers."""
+    base = st.get_option("theme.base")
+    if base in ("dark", "light"):
+        return bool(base == "dark")
+    return bool(getattr(getattr(st.context, "theme", None), "type", None) == "dark")
+
+
+def _int(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
 def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> None:
-    """Auswertung: Ampel, Kennzahlen, Alarme, Verlauf; Filter in der Seitenleiste."""
+    """Auswertung: Alarme, Wabe + Kennzahlen + Messrunde, Heatmap, Tabellen; Filter in der Seitenleiste."""
     tz = cfg.tz
+    now = datetime.now(tz)
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
 
-    today = datetime.now(tz).date()
+    today = now.date()
     with st.sidebar:
         st.header("Filter")
         picked = st.date_input(
@@ -636,126 +846,137 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
         )
         start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
         stop_names = {s.id: s.name for s in cfg.stops}  # nur aktive, eingerichtete
-        chosen = st.multiselect(
-            "Abgefragte Haltestellen",
-            list(stop_names),
-            default=list(stop_names),
-            format_func=lambda i: stop_names.get(i, i),
-        )
+        scope = st.radio("Haltestellen", ["Alle", "Auswahl"], horizontal=True, key="stop_scope")
+        if scope == "Auswahl":
+            chosen = st.multiselect(
+                "Abgefragte Haltestellen",
+                list(stop_names),
+                default=list(stop_names),
+                format_func=lambda i: stop_names.get(i, i),
+                key="stop_pick",
+            )
+        else:
+            chosen = list(stop_names)
         st.caption(
             "Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten, nur Abfahrten in den "
             f"nächsten {cfg.metrics.horizon_min} min nach der Messung. Je Fahrt zählt der beste Zustand."
         )
     since = datetime.combine(start_d, time.min, tz)
     until = datetime.combine(end_d + timedelta(days=1), time.min, tz)
+    wanted = set(chosen)
 
     with db.opened(path, readonly=True) as conn:
         states = [
-            s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in chosen
+            s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in wanted
         ]
         active = alerts.active_alerts(conn)
-        history_rows = alerts.recent_alerts(conn, datetime.now(tz) - timedelta(days=7))
-        lights = stop_light_data(conn, entries, tz, datetime.now(tz))
-        runs = metrics.recent_runs(conn, datetime.now(tz) - timedelta(hours=24))
+        history_rows = alerts.recent_alerts(conn, now - timedelta(days=7))
+        lights = stop_light_data(conn, entries, tz, now)
+        runs = metrics.recent_runs(conn, now - timedelta(hours=24))
         last = db.last_run_ts(conn)
-
-    st.subheader("Echtzeit je Haltestelle (letzte Messung)")
-    if lights:
-        st.markdown(hex_tiles(lights), unsafe_allow_html=True)  # Namen in hex_tiles maskiert
-    else:
-        st.info("Keine aktive Haltestelle – auf der Seite „Haltestellen“ (links) eine hinzufügen.")
-    if len(lights) == 1:
-        st.warning(report.coverage_warning(1))
-    st.caption(
-        "🟢 mindestens eine Abfahrt mit Prognose (Füllstand = Anteil mit Prognose) · 🔴 Abfahrten, aber "
-        "keine einzige Prognose · ⚪ keine Aussage möglich. Gezählt wird die ganze Tafel. Details: Maus auf "
-        "die Kachel bzw. Seite „Haltestellen“."
-    )
-
-    total = metrics.overall(states)
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Echtzeitquote", _pct(total.quote))
-    c2.metric("Fahrten", f"{total.eligible:,}".replace(",", "."))
-    c3.metric("ohne Echtzeit", f"{total.without_rt:,}".replace(",", "."))
-    c4.metric("Ausfälle", f"{total.cancelled:,}".replace(",", "."))
-    if last:
-        st.caption(f"Letzte Messung: {last.astimezone(tz):%d.%m.%Y %H:%M}")
-
-    st.subheader("Aktive Alarme")
-    if active:
-        st.dataframe(
-            [
-                {
-                    "Art": alerts.KIND_LABELS.get(a["kind"], a["kind"]),
-                    "Betrifft": a["subject"],
-                    "Details": a["detail"],
-                    "seit": db.from_db_ts(a["first_ts"]).astimezone(tz).strftime("%d.%m. %H:%M"),
-                }
-                for a in active
-            ],
-            hide_index=True,
-            use_container_width=True,
+        load = metrics.cycle_load(
+            conn,
+            [s.id for s in cfg.stops],
+            cfg.schedule.pause_between_stops_s,
+            cfg.schedule.interval_min,
+            cfg.alerts.slow_cycle_share,
+            now - timedelta(days=1),
         )
-    else:
-        st.success("Keine aktiven Alarme.")
-
-    st.subheader("Verlauf der Gesamtquote")
-    bucket = "hour" if (end_d - start_d) <= timedelta(days=1) else "day"
-    series = metrics.timeseries(states, tz, bucket=bucket)
-    if series:
-        data = [
-            {
-                "zeit": b.replace(tzinfo=None).isoformat(),
-                "quote": None if r.quote is None else round(r.quote * 100, 1),
-                "fahrten": r.eligible,
-            }
-            for b, _k, r in series
+        heat_days = 1 if st.session_state.get("heat_range", "24 h") == "24 h" else 7
+        heat_states = [
+            s
+            for s in metrics.trip_states(conn, *metrics.window(now, heat_days), cfg.metrics.horizon_min)
+            if s.stop_id in wanted
         ]
-        fmt = "%d.%m. %H:%M" if bucket == "hour" else "%d.%m."
-        chart = (
-            alt.Chart(alt.Data(values=data))  # type: ignore[no-untyped-call]
-            .mark_line(point=True, strokeWidth=2)
-            .encode(
-                x=alt.X(
-                    "zeit:T",
-                    title=None,
-                    axis=alt.Axis(format=fmt, labelAngle=0, tickCount="day" if bucket == "day" else "hour"),
-                ),
-                y=alt.Y("quote:Q", title="Echtzeitquote %", scale=alt.Scale(domain=[0, 100])),
-                tooltip=[
-                    alt.Tooltip("zeit:T", title="Zeit", format=fmt),
-                    alt.Tooltip("quote:Q", title="Echtzeitquote %"),
-                    alt.Tooltip("fahrten:Q", title="Fahrten"),
-                ],
-            )
-            .properties(height=320)
+
+    st.markdown(alarm_banner(active, now), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
+
+    left, right = st.columns([2, 1], gap="medium")
+    with left:
+        st.subheader("Echtzeit je Haltestelle (letzte Messung)")
+        if lights:
+            st.markdown(hex_tiles(lights, alarmed_stops(active)), unsafe_allow_html=True)  # Namen maskiert
+        else:
+            st.info("Keine aktive Haltestelle – auf der Seite „Haltestellen“ (links) eine hinzufügen.")
+        if len(lights) == 1:
+            st.warning(report.coverage_warning(1))
+        st.caption(
+            "🟢 mindestens eine Abfahrt mit Prognose (Füllstand = Anteil mit Prognose) · 🔴 Abfahrten, aber "
+            "keine einzige Prognose · ⚪ keine Aussage möglich · roter Rand = aktiver Alarm. Gezählt wird "
+            "die ganze Tafel. Details: Maus auf die Kachel bzw. Seite „Haltestellen“."
         )
-        st.altair_chart(chart, use_container_width=True)
+    with right:
+        total = metrics.overall(states)
+        st.subheader(f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}")
+        r1, r2 = st.columns(2), st.columns(2)
+        r1[0].metric("Echtzeitquote", _pct(total.quote))
+        r1[1].metric("Fahrten", _int(total.eligible))
+        r2[0].metric("ohne Echtzeit", _int(total.without_rt))
+        r2[1].metric("Ausfälle", _int(total.cancelled))
+        st.markdown(cycle_card(load), unsafe_allow_html=True)
+        if last:
+            st.caption(f"Letzte Messung: {last.astimezone(tz):%d.%m.%Y %H:%M}")
+
+    st.subheader("Echtzeitquote je Stunde")
+    c1, c2, _ = st.columns([2, 2, 6])
+    dim_label = c1.radio("Zeilen", list(HEAT_DIMENSIONS), horizontal=True, key="heat_dim")
+    c2.radio("Zeitraum", ["24 h", "7 Tage"], horizontal=True, key="heat_range")
+    heat = heatmap_rows(heat_states, tz, HEAT_DIMENSIONS[dim_label], names, HEAT_MIN_TRIPS)
+    baseline = cfg.alerts.outage_baseline_quote
+    if heat:
+        tab_chart, tab_table = st.tabs(["Heatmap", "Tabelle"])
+        with tab_chart:
+            st.altair_chart(heatmap_chart(heat, baseline, _dark(), heat_days), use_container_width=True)
+            st.caption(
+                f"Grau = um die Vergleichsquote ({_pct(baseline)}), rot = darunter, blau = darüber. "
+                f"Gestrichelt: weniger als {HEAT_MIN_TRIPS} Fahrten (keine Aussage). Sollzeit-Stunde, "
+                "unabhängig vom Zeitraum-Filter links."
+            )
+        with tab_table:
+            st.dataframe(
+                [{k: v for k, v in r.items() if k != "wenig"} for r in heat],
+                hide_index=True,
+                use_container_width=True,
+            )
     else:
         st.info("Keine Fahrten im gewählten Zeitraum.")
 
+    st.subheader("Auswertung im Zeitraum")
+    min_trips = st.columns([2, 8])[0].number_input(
+        "Zeilen erst ab so vielen Fahrten zeigen",
+        min_value=0,
+        max_value=100000,
+        value=20,
+        step=10,
+        key="min_trips",
+    )
+    quote_col = {
+        "Echtzeitquote %": st.column_config.ProgressColumn(
+            "Echtzeitquote %", min_value=0, max_value=100, format="%.1f %%", color="#338ced"
+        )
+    }
     tab_op, tab_line, tab_stop, tab_runs, tab_alerts = st.tabs(
         ["Betreiber", "Linien", "Abfahrtsorte", "Messungen 24 h", "Alarme 7 Tage"]
     )
+    for tab, dim, title in (
+        (tab_op, "operator", "Betreiber"),
+        (tab_line, "line", "Linie"),
+        (tab_stop, "stop", "Abfahrtsort"),
+    ):
+        with tab:
+            shown, hidden = table_rows(metrics.quote_by(states, dim), title, int(min_trips))
+            st.caption(
+                "Sortiert nach Fahrten ohne Echtzeit (meiste zuerst)."
+                + (
+                    f" {hidden} Zeilen mit weniger als {int(min_trips)} Fahrten ausgeblendet."
+                    if hidden
+                    else ""
+                )
+            )
+            st.dataframe(shown, hide_index=True, use_container_width=True, column_config=quote_col)
     with tab_alerts:
         st.caption("Aktive und in den letzten 7 Tagen behobene Alarme (je Alarm die letzte Störung).")
-        st.dataframe(
-            alarm_history(history_rows, tz, datetime.now(tz)), hide_index=True, use_container_width=True
-        )
-    with tab_op:
-        st.dataframe(
-            _rows(metrics.quote_by(states, "operator"), "Betreiber"),
-            hide_index=True,
-            use_container_width=True,
-        )
-    with tab_line:
-        st.dataframe(
-            _rows(metrics.quote_by(states, "line"), "Linie"), hide_index=True, use_container_width=True
-        )
-    with tab_stop:
-        st.dataframe(
-            _rows(metrics.quote_by(states, "stop"), "Abfahrtsort"), hide_index=True, use_container_width=True
-        )
+        st.dataframe(alarm_history(history_rows, tz, now), hide_index=True, use_container_width=True)
     with tab_runs:
         failed = [r for r in runs if not r.ok]
         st.caption(f"{len(runs)} Messungen, davon {len(failed)} fehlgeschlagen.")

@@ -54,13 +54,33 @@ um 06:30 kommt ein **Lagebericht** per Mail (Messungen, Quote, Haltestellen, akt
 Speicher). Bleibt der Lagebericht aus, ist der Server oder der Mailversand gestört. Details: `docs/betrieb.md`.
 
 ## Dashboard
-Oben die **Wabe**: eine Sechseck-Kachel je Haltestelle nach der letzten Messung. Farbe: 🟢 mindestens eine
+Ganz oben die **aktiven Alarme**: gibt es welche, ein roter Block über die volle Breite („⚠ N aktive Alarme“, je
+Alarm Art, Betroffenes und Dauer; Maus darauf zeigt Details), sonst eine schmale grüne Zeile „✓ Keine aktiven
+Alarme“.
+
+Darunter links die **Wabe**: eine Sechseck-Kachel je Haltestelle nach der letzten Messung. Farbe: 🟢 mindestens eine
 Prognose auf der Tafel, 🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle,
 noch keine Messung). Bei Grün zeigt der **Füllstand** von unten den Anteil der Abfahrten mit Prognose (hell = mit
-Prognose, dunkel = ohne). Maus auf die Kachel zeigt Hinweise (z. B. Fehlertext); die Tabelle mit allen Details
-steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen „⏳ wird eingerichtet“, bis der Collector ihre
-HAFAS-ID ermittelt hat.
-Zeitraum und abgefragte Haltestellen links wählen. Tabellen sind nach Quote sortiert, schlechteste zuerst.
+Prognose, dunkel = ohne). Hat eine Haltestelle einen aktiven Alarm (keine Echtzeit, Erfassung gestört oder
+unplausibel), bekommt die Kachel einen **roten Rand** und „⚠ Alarm“. Maus auf die Kachel zeigt Hinweise
+(z. B. Fehlertext); die Tabelle mit allen Details steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen
+„⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
+
+Rechts die Kennzahlen für den gewählten Zeitraum und die Kachel **Messrunde**: wie lange eine Runde über alle
+Haltestellen dauert (letzte Messdauer je Haltestelle + Pausen, dieselbe Schätzung wie der Alarm „Messrunde zu
+lang“), im Verhältnis zum Takt. ✓ grün unter 60 %, ⚠ gelb bis zur Grenze (Einstellung „Messrunde zu lang“,
+Standard 80 %; ist der Alarm aus, gilt 100 %), ⛔ rot darüber. „Platz für ca. N weitere Haltestellen“ rechnet mit
+der Ø-Dauer je Haltestelle + Pause. Die Ø-Dauer je Haltestelle (24 h) steht auf der Seite „Haltestellen“.
+
+**Echtzeitquote je Stunde** (Heatmap): Zeilen = abgefragte Haltestellen oder Betreiber, Spalten = Sollzeit-Stunde,
+letzte 24 h oder 7 Tage (eigene Auswahl, unabhängig vom Zeitraum links). Grau = um die Vergleichsquote des
+Betreiber-Alarms (Standard 80 %), rot = darunter, blau = darüber. Gestrichelte Zellen: weniger als 3 Fahrten, keine
+Aussage. Schlechteste Zeile oben. Maus auf eine Zelle zeigt Quote und Fahrten; Reiter „Tabelle“ zeigt dieselben
+Zahlen als Liste.
+
+Links: Zeitraum, Haltestellen „Alle“ oder „Auswahl“ (dann Einzelauswahl). Die Tabellen Betreiber/Linien/
+Abfahrtsorte zeigen nur Zeilen ab einer Mindestzahl Fahrten (Standard 20, Feld darüber; die Zahl ausgeblendeter
+Zeilen steht dabei) und sind nach Fahrten ohne Echtzeit sortiert, meiste zuerst.
 „Messungen 24 h“ zeigt, ob der Abruf funktioniert (Quelle `net` = HAFAS-Daten, `dom` = Textauswertung).
 
 ## Haltestellen verwalten
