@@ -167,7 +167,8 @@ def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
     assert any("Keine aktive Haltestelle" in i.value for i in at.info)
 
 
-SAVE = "FormSubmitter:alarm_settings-Speichern"
+SAVE = "save_alarms"
+SAVE_WAYS = "FormSubmitter:channel_settings-Meldewege speichern"
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -185,33 +186,41 @@ def test_dashboard_alarm_settings(cfg: Config, monkeypatch: pytest.MonkeyPatch) 
     at.number_input(key="set_alerts.outage_baseline_quote").set_value(70)
     at.checkbox(key="on_never_rt").uncheck()
     at.checkbox(key="mail_outage").check()
-    at.text_input(key="set_mail.recipients").input("Team <x>; a@example.de")
-    at.button(key=SAVE).click()
-    at.run()
-    assert any("keine gültige Mailadresse" in e.value for e in at.error)
-    with db.opened(path, readonly=True) as conn:
-        assert settings.stored(conn) == {}  # alles oder nichts
-
-    at.text_input(key="set_mail.recipients").input("a@example.de, b@example.de")
     at.button(key=SAVE).click()
     at.run()
     assert not at.exception, at.exception
-    assert any("5 Einstellungen gespeichert" in s.value for s in at.success)
+    assert any("4 Einstellungen gespeichert" in s.value for s in at.success)
+    alarm_values = {
+        "alerts.no_rt_all_minutes": 20,
+        "alerts.outage_baseline_quote": 0.7,
+        "alerts.off_kinds": ("never_rt",),
+        "alerts.mail_kinds": (
+            "collector",
+            "no_rt_stop",
+            "no_rt_all",
+            "outage",
+            "implausible",
+            "slow_cycle",
+        ),
+    }
     with db.opened(path, readonly=True) as conn:
-        assert settings.stored(conn) == {
-            "alerts.no_rt_all_minutes": 20,
-            "alerts.outage_baseline_quote": 0.7,
-            "alerts.off_kinds": ("never_rt",),
-            "alerts.mail_kinds": (
-                "collector",
-                "no_rt_stop",
-                "no_rt_all",
-                "outage",
-                "implausible",
-                "slow_cycle",
-            ),
-            "mail.recipients": ("a@example.de", "b@example.de"),
-        }
+        assert settings.stored(conn) == alarm_values
+
+    # Meldewege: eigener Reiter, eigenes Speichern; ungültige Adresse -> nichts gespeichert
+    at.text_input(key="set_mail.recipients").input("Team <x>; a@example.de")
+    at.button(key=SAVE_WAYS).click()
+    at.run()
+    assert any("keine gültige Mailadresse" in e.value for e in at.error)
+    with db.opened(path, readonly=True) as conn:
+        assert settings.stored(conn) == alarm_values  # alles oder nichts
+
+    at.text_input(key="set_mail.recipients").input("a@example.de, b@example.de")
+    at.button(key=SAVE_WAYS).click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any("1 Einstellung gespeichert" in s.value for s in at.success)
+    with db.opened(path, readonly=True) as conn:
+        assert settings.stored(conn) == {**alarm_values, "mail.recipients": ("a@example.de", "b@example.de")}
     log_table = _table_with(at, "Einstellung")
     assert "20" in list(log_table["nachher"]) and "Standard" in list(log_table["vorher"])
     assert at.number_input(key="set_alerts.no_rt_all_minutes").value == 20  # Formular zeigt den neuen Wert
@@ -227,7 +236,9 @@ def test_dashboard_alarm_settings(cfg: Config, monkeypatch: pytest.MonkeyPatch) 
     assert sent == [(("a@example.de", "b@example.de"), "[RMV-Monitor] Testmail")]
     assert any("Testmail gesendet" in s.value for s in at.success)
 
-    # alles zurück auf die Datei
+    # alles zurück auf die Datei (nur mit Bestätigung)
+    at.checkbox(key="reset_confirm").check()
+    at.run()
     at.button(key="reset_settings").click()
     at.run()
     with db.opened(path, readonly=True) as conn:

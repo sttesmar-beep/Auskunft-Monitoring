@@ -104,16 +104,28 @@ Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen 
   Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
 ## Alarme & Benachrichtigung einstellen
-Im Dashboard links in der Seitenleiste die Seite **„Alarme & Benachrichtigung“** wählen (direkt: `…/rmv-monitor?seite=alarme`):
-- je Alarmart **aktiv** und **per Mail** an- oder abschalten,
-- Schwellen (z. B. „Keine Echtzeit an allen Haltestellen: nach 15 Minuten“), Erinnerung nach Stunden,
-- **Mail-Empfänger** (mit Komma getrennt; leer = `MAIL_TO` aus `monitor.env`),
-- Messtakt (im Dashboard mindestens 10 min), Betriebszeit und Wochentage,
-- **Testmail senden**, **Probealarm senden** (schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Mail
-  dazu, genau wie im Ernstfall, mit `PROBE` im Betreff; der Alarmzustand bleibt unberührt) und
-  **Alle Einstellungen auf Standard** (dann gilt wieder `monitor.toml`).
+Im Dashboard links in der Seitenleiste die Seite **„Alarme & Benachrichtigung“** wählen (direkt: `…/rmv-monitor?seite=alarme`).
+Oben steht die **Kurzübersicht**: je Alarmart in einer Zeile, wann sie meldet und wohin (Mail, Teams oder
+nur Dashboard); ausgeschaltete Alarmarten stehen in der letzten Zeile „Aus: …“. Darunter vier Reiter:
+- **Alarme**: je Alarmart eine Karte mit Erklärung, den Häkchen **aktiv**, **Mail** und **Teams**, den Werten
+  und der Regel als Satz mit den eingestellten Werten („Alarm, wenn …“). Die Karten sind in drei Gruppen
+  geordnet: **Echtzeitsystem** (die eigentliche Aufgabe), **Messung** (funktioniert der Monitor selbst?) und
+  **Hinweise zur Datenqualität** (eingeklappt, standardmäßig nicht per Mail). „aktiv“ ist der einzige
+  Ausschalter; bei ausgeschalteter Alarmart sind die Werte ausgegraut und bleiben für später erhalten.
+  Ungespeicherte Änderungen zeigt ein gelber Hinweis oben; gespeichert wird mit **Alarme speichern** unten.
+  Die **überwachten Linien** stehen bei „Ausfall Echtzeit Linie“; Änderungen dort gelten sofort.
+- **Meldewege**: Mail-Empfänger (mit Komma getrennt; leer = `MAIL_TO` aus `monitor.env`), Erinnerung nach
+  Stunden, **Meldewege speichern**; dazu **Testmail senden**, **Testnachricht an Teams** und **Probealarm
+  senden** (schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Meldung dazu, genau wie im Ernstfall,
+  mit `PROBE` im Betreff; der Alarmzustand bleibt unberührt).
+- **Messbetrieb**: Messtakt (im Dashboard mindestens 10 min), Betriebszeit, Wochentage, **Messbetrieb speichern**.
+- **Protokoll**: jede Änderung mit Zeitpunkt; **Zurücksetzen** aller Einstellungen (erst nach dem Haken
+  „Ja, alle Einstellungen zurücksetzen“; danach gilt wieder `monitor.toml`).
 
-Gespeichert wird nur, was von `monitor.toml` abweicht; jede Änderung steht im **Änderungsprotokoll** darunter.
+In `monitor.toml` schaltet weiterhin auch der Wert 0 eine Regel ab (z. B. `low_quote_threshold = 0`); im
+Dashboard erscheint sie dann als nicht aktiv.
+
+Gespeichert wird nur, was von `monitor.toml` abweicht; jede Änderung steht im Reiter **Protokoll**.
 Der Collector übernimmt Änderungen beim nächsten Takt, ohne Neustart.
 Der Zugang zum Mailserver (SMTP, Passwort) wird bewusst **nicht** im Dashboard eingestellt, sondern nur in
 `/etc/rmv-monitor/monitor.env` (siehe `docs/betrieb.md`).
