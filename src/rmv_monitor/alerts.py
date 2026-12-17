@@ -577,13 +577,15 @@ def update_state(
                     "resolved_ts) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL) "
                     "ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, subject=excluded.subject, "
                     "detail=excluded.detail, first_ts=excluded.first_ts, last_seen_ts=excluded.last_seen_ts, "
-                    "last_sent_ts=NULL, resolved_ts=NULL, end_note=NULL, sent_via=NULL",
+                    "last_sent_ts=NULL, resolved_ts=NULL, end_note=NULL, sent_via=NULL, ack_ts=NULL",
                     (key, f.kind, f.subject, f.detail, ts, ts),
                 )
                 new.append(replace(f, since=now))
                 continue
             conn.execute("UPDATE alerts SET detail = ?, last_seen_ts = ? WHERE key = ?", (f.detail, ts, key))
             last_sent = row["last_sent_ts"]
+            if last_sent and row["ack_ts"]:
+                continue  # quittiert: keine Erinnerung mehr, OK-Meldung bei Behebung wie gewohnt
             if last_sent is None or now - from_db_ts(last_sent) >= timedelta(hours=reminder_hours):
                 (reminders if last_sent else new).append(replace(f, since=from_db_ts(row["first_ts"])))
         for key, row in active.items():
@@ -643,6 +645,33 @@ def end_silently(conn: sqlite3.Connection, keys: list[str], now: datetime, note:
     return n
 
 
+MANUAL_END_NOTE = "im Dashboard beendet"
+
+
+def acknowledge(conn: sqlite3.Connection, key: str, now: datetime) -> bool:
+    """Aktiven Alarm quittieren: bleibt sichtbar, keine Erinnerungen mehr. False, wenn nicht (mehr) offen."""
+    with conn:
+        cur = conn.execute(
+            "UPDATE alerts SET ack_ts = ? WHERE key = ? AND resolved_ts IS NULL AND ack_ts IS NULL",
+            (to_db_ts(now), key),
+        )
+    if cur.rowcount:
+        log.info("Alarm %s im Dashboard quittiert", key)
+    return cur.rowcount > 0
+
+
+def end_manually(conn: sqlite3.Connection, key: str, now: datetime) -> bool:
+    """Aktiven Alarm im Dashboard still beenden; besteht die Ursache weiter, entsteht er beim nächsten
+    Takt neu."""
+    with conn:
+        return end_silently(conn, [key], now, MANUAL_END_NOTE) > 0
+
+
+def _has_ack(conn: sqlite3.Connection) -> bool:
+    """Spalte ack_ts vorhanden? Fehlt bei älterem Schema, nur lesend geöffnet (Prüfung beim Update)."""
+    return any(r[1] == "ack_ts" for r in conn.execute("PRAGMA table_info(alerts)"))
+
+
 def recent_alerts(conn: sqlite3.Connection, since: datetime) -> list[sqlite3.Row]:
     """Aktive und seit `since` behobene Alarme, neueste zuerst (je Alarm die letzte Störung)."""
     return conn.execute(
@@ -652,11 +681,15 @@ def recent_alerts(conn: sqlite3.Connection, since: datetime) -> list[sqlite3.Row
     ).fetchall()
 
 
+_ACTIVE_SQL = (
+    "SELECT key, kind, subject, detail, first_ts, last_seen_ts, last_sent_ts, ack_ts FROM alerts "
+    "WHERE resolved_ts IS NULL ORDER BY kind, key"
+)
+_ACTIVE_SQL_OLD = _ACTIVE_SQL.replace(" ack_ts FROM", " NULL AS ack_ts FROM")  # vor Schema 6
+
+
 def active_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT key, kind, subject, detail, first_ts, last_seen_ts, last_sent_ts FROM alerts "
-        "WHERE resolved_ts IS NULL ORDER BY kind, key"
-    ).fetchall()
+    return conn.execute(_ACTIVE_SQL if _has_ack(conn) else _ACTIVE_SQL_OLD).fetchall()
 
 
 CHANNEL_LABELS = {"mail": "Mail", "teams": "Teams"}

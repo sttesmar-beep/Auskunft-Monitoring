@@ -58,6 +58,13 @@ Ganz oben die **aktiven Alarme**: gibt es welche, ein roter Block über die voll
 Alarm Art, Betroffenes und Dauer; Maus darauf zeigt Details), sonst eine schmale grüne Zeile „✓ Keine aktiven
 Alarme“.
 
+Darunter (aufklappen) **„Alarme quittieren oder beenden“**, je aktivem Alarm zwei Knöpfe:
+- **Quittieren** – „ich kümmere mich“: Der Alarm bleibt sichtbar (ausgegraut, „quittiert 11:40“), es kommen
+  **keine Erinnerungen** mehr. Ist er behoben, kommt die OK-Meldung wie gewohnt; tritt er später neu auf, gilt er
+  wieder als nicht quittiert. Sind alle Alarme quittiert, wird der Block grau.
+- **Beenden** – für hängengebliebene Alarme: Der Alarm endet **ohne OK-Meldung** (im Verlauf „im Dashboard
+  beendet“). Besteht die Ursache weiter, wird er beim nächsten Takt **neu gemeldet**.
+
 Lässt sich eine neue Haltestelle nach drei Messtakten nicht einrichten (Name passt nicht genau zum Vorschlag der
 RMV-Auskunft), erscheint unter dem Alarmblock ein **gelber Hinweis** mit dem Grund – nur im Dashboard, ohne Mail.
 

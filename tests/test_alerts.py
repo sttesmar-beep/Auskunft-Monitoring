@@ -383,3 +383,39 @@ def test_silently_ended_alarm_can_come_back(conn: sqlite3.Connection) -> None:
     assert note.new == [f]
     row = alerts.recent_alerts(conn, T0)[0]
     assert row["end_note"] is None and row["resolved_ts"] is None
+
+
+def _row(conn: sqlite3.Connection, key: str) -> sqlite3.Row:
+    row: sqlite3.Row = conn.execute("SELECT * FROM alerts WHERE key = ?", (key,)).fetchone()
+    return row
+
+
+def test_acknowledge_stops_reminders_until_resolved(conn: sqlite3.Connection) -> None:
+    f = alerts.Finding("collector:1", "collector", "Halt 'Ä' 50%_;", "Timeout")
+    note = alerts.update_state(conn, [f], T0, reminder_hours=2)
+    alerts.mark_sent(conn, note, T0)
+    assert alerts.acknowledge(conn, "collector:1", T0 + timedelta(minutes=5))
+    assert not alerts.acknowledge(conn, "collector:1", T0 + timedelta(minutes=6))  # schon quittiert
+    assert not alerts.acknowledge(conn, "gibt-es-nicht", T0)
+    [a] = alerts.active_alerts(conn)
+    assert a["ack_ts"] == db.to_db_ts(T0 + timedelta(minutes=5))
+    later = alerts.update_state(conn, [f], T0 + timedelta(hours=3), reminder_hours=2)
+    assert later.empty  # keine Erinnerung nach dem Quittieren
+    gone = alerts.update_state(conn, [], T0 + timedelta(hours=4), reminder_hours=2)
+    assert [x.key for x in gone.resolved] == ["collector:1"]  # OK-Meldung wie gewohnt
+    again = alerts.update_state(conn, [f], T0 + timedelta(hours=5), reminder_hours=2)
+    assert [x.key for x in again.new] == ["collector:1"]
+    assert _row(conn, "collector:1")["ack_ts"] is None  # neue Störung = nicht quittiert
+
+
+def test_end_manually_is_silent_and_returns_if_cause_persists(conn: sqlite3.Connection) -> None:
+    f = alerts.Finding("no_rt_stop:1", "no_rt_stop", "Halt", "keine Prognose")
+    alerts.mark_sent(conn, alerts.update_state(conn, [f], T0, reminder_hours=24), T0)
+    assert alerts.end_manually(conn, "no_rt_stop:1", T0 + timedelta(minutes=5))
+    assert not alerts.end_manually(conn, "no_rt_stop:1", T0 + timedelta(minutes=6))
+    assert alerts.active_alerts(conn) == []
+    assert _row(conn, "no_rt_stop:1")["end_note"] == "im Dashboard beendet"
+    quiet_note = alerts.update_state(conn, [], T0 + timedelta(minutes=10), reminder_hours=24)
+    assert quiet_note.empty  # keine OK-Meldung
+    back = alerts.update_state(conn, [f], T0 + timedelta(minutes=20), reminder_hours=24)
+    assert [x.key for x in back.new] == ["no_rt_stop:1"]  # Ursache besteht weiter -> neu gemeldet

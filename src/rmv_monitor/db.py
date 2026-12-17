@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -98,6 +98,10 @@ _MIGRATIONS: dict[int, str] = {
     #    NULL bei vorher gemeldeten Alarmen = per Mail.
     5: """
     ALTER TABLE alerts ADD COLUMN sent_via TEXT;
+    """,
+    # 6: Alarm im Dashboard quittiert (bleibt aktiv und sichtbar, keine Erinnerungen bis zur Behebung).
+    6: """
+    ALTER TABLE alerts ADD COLUMN ack_ts TEXT;
     """,
 }
 

@@ -7,9 +7,10 @@ Haltestellenliste (stops.py) und die Einstellungen (settings.py); Messdaten lies
 from __future__ import annotations
 
 import html
+import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, tzinfo
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -222,6 +223,7 @@ _BANNER_CSS = (
     ".alarm-block h3{color:#fff;margin:0 0 6px 0;padding:0;font-size:1.35rem}"
     ".alarm-block ul{margin:0;padding-left:20px}.alarm-block li{margin:2px 0;font-size:1rem}"
     ".alarm-block .since{opacity:.85;white-space:nowrap}"
+    ".alarm-block li.acked{opacity:.6}.alarm-acked{background:#4b5563}"
     ".setup-hint{border-left:6px solid #fbb315;background:rgba(251,179,21,.12);border-radius:6px;"
     "padding:6px 14px;margin:0 0 8px 0}.setup-hint ul{margin:4px 0 0 0;padding-left:20px}"
     ".alarm-none{border-left:6px solid #0aac23;background:rgba(10,172,35,.12);border-radius:6px;"
@@ -230,22 +232,35 @@ _BANNER_CSS = (
 )
 
 
-def alarm_banner(active: list[sqlite3.Row], now: datetime) -> str:
-    """Aktive Alarme als roter Block über die volle Breite (Texte maskiert); ohne Alarm eine grüne Zeile."""
+def alarm_banner(active: list[sqlite3.Row], now: datetime, tz: tzinfo = UTC) -> str:
+    """Aktive Alarme als roter Block über die volle Breite (Texte maskiert); ohne Alarm eine grüne Zeile.
+
+    Quittierte Alarme bleiben sichtbar, aber ausgegraut; sind alle quittiert, wird der Block grau.
+    """
     if not active:
         return _BANNER_CSS + '<div class="alarm-none">✓ Keine aktiven Alarme</div>'
     n = len(active)
+    acked = 0
     items = []
     for a in active:
         since = alerts.duration_text(now - db.from_db_ts(a["first_ts"]))
         label = html.escape(alerts.KIND_LABELS.get(a["kind"], a["kind"]))
         title = html.escape(str(a["detail"] or ""), quote=True)
+        ack = a["ack_ts"]
+        mark = ""
+        if ack:
+            acked += 1
+            mark = f" · quittiert {db.from_db_ts(ack).astimezone(tz):%H:%M}"
+        cls_li = ' class="acked"' if ack else ""
         items.append(
-            f'<li title="{title}"><b>{label}</b> – {html.escape(str(a["subject"]))} '
-            f'<span class="since">· seit {since}</span></li>'
+            f'<li title="{title}"{cls_li}><b>{label}</b> – '
+            f'{html.escape(str(a["subject"]))} <span class="since">· seit {since}{mark}</span></li>'
         )
     head = f"⚠ {n} aktiver Alarm" if n == 1 else f"⚠ {n} aktive Alarme"
-    return _BANNER_CSS + f'<div class="alarm-block"><h3>{head}</h3><ul>{"".join(items)}</ul></div>'
+    if acked:
+        head += f" ({acked} quittiert)"
+    cls = "alarm-block alarm-acked" if acked == n else "alarm-block"
+    return _BANNER_CSS + f'<div class="{cls}"><h3>{head}</h3><ul>{"".join(items)}</ul></div>'
 
 
 def setup_hint(stuck: list[stops.StopEntry]) -> str:
@@ -587,6 +602,47 @@ def _int(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$])")
+
+
+def md_text(text: str) -> str:
+    """Frei eingegebenen Text in Markdown wörtlich anzeigen (Sonderzeichen maskiert)."""
+    return _MD_SPECIAL.sub(r"\\\1", text)
+
+
+def alarm_actions(path: Path, active: list[sqlite3.Row], now: datetime, tz: tzinfo) -> None:
+    """Je aktivem Alarm „Quittieren“ (keine Erinnerungen mehr) und „Beenden“ (still; kommt wieder, wenn
+    die Ursache weiterbesteht). Aufgeklappt nur auf Wunsch, damit der Alarmblock oben kompakt bleibt."""
+    msg = st.session_state.pop("alarm_msg", None)
+    if msg:
+        st.success(msg)
+    if not active:
+        return
+    with st.expander("Alarme quittieren oder beenden"):
+        st.caption(
+            "**Quittieren:** Alarm bleibt sichtbar (grau), es kommen keine Erinnerungen mehr; ist er "
+            "behoben, "
+            "gibt es die OK-Meldung wie gewohnt. **Beenden:** Alarm endet ohne OK-Meldung, z. B. wenn er "
+            "hängen geblieben ist – besteht die Ursache weiter, wird er beim nächsten Takt neu gemeldet."
+        )
+        for a in active:
+            label = alerts.KIND_LABELS.get(a["kind"], a["kind"])
+            ack = a["ack_ts"]
+            c1, c2, c3 = st.columns([6, 1, 1], vertical_alignment="center")
+            when = f" · quittiert {db.from_db_ts(ack).astimezone(tz):%H:%M}" if ack else ""
+            c1.markdown(f"**{md_text(label)}** – {md_text(str(a['subject']))}{when}")
+            done = None
+            if c2.button("Quittieren", key=f"ack_{a['key']}", disabled=bool(ack)):
+                with db.opened(path) as conn:
+                    done = "quittiert" if alerts.acknowledge(conn, a["key"], now) else None
+            if c3.button("Beenden", key=f"end_{a['key']}"):
+                with db.opened(path) as conn:
+                    done = "beendet" if alerts.end_manually(conn, a["key"], now) else None
+            if done:
+                st.session_state["alarm_msg"] = f"„{label} – {a['subject']}“ {done}."
+                st.rerun()
+
+
 def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> None:
     """Auswertung: Alarme, Wabe + Kennzahlen + Messrunde, Heatmap, Tabellen; Filter in der Seitenleiste."""
     tz = cfg.tz
@@ -645,7 +701,8 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
             if s.stop_id in wanted
         ]
 
-    st.markdown(alarm_banner(active, now), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
+    st.markdown(alarm_banner(active, now, tz), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
+    alarm_actions(path, active, now, tz)
     if stuck:
         st.markdown(_BANNER_CSS + setup_hint(stuck), unsafe_allow_html=True)  # Texte maskiert
 

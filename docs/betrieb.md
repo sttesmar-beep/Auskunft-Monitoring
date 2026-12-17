@@ -119,7 +119,7 @@ sudo tools/update.sh --absichtlich-fehlschlagen
 ```
 Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Datenbank ggf. nicht lesen.
 Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
-Beispiel: Seit dem Löschen von Haltestellen hat die Datenbank Schema 4. Springt dieses Update nach dem
+Schema 6 (12/2026): Spalte für quittierte Alarme. Beispiel: Seit dem Löschen von Haltestellen hat die Datenbank Schema 4. Springt dieses Update nach dem
 Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 4, Programm kennt nur 3“.
 
 ## Wächter und Lagebericht

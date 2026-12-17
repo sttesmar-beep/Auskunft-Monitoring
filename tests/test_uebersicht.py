@@ -252,3 +252,40 @@ def test_setup_hint_is_escaped_and_explains_fix() -> None:
     assert "<b>x</b>" not in html and "&lt;b&gt;x&lt;/b&gt;" in html and "&lt;i&gt;" in html
     assert "genau" in html and "Haltestellen" in html
     assert dashboard.setup_hint([]) == ""
+
+
+def test_banner_marks_acknowledged_alarms(conn: sqlite3.Connection) -> None:
+    _alarms(
+        conn, ("collector:3", "collector", "C-Halt <x>", 20), ("no_rt_stop:1", "no_rt_stop", "A-Halt", 30)
+    )
+    assert alerts.acknowledge(conn, "collector:3", NOW - timedelta(minutes=5))
+    html = dashboard.alarm_banner(alerts.active_alerts(conn), NOW)
+    body = html.split("</style>")[-1]
+    assert "2 aktive Alarme" in body and "1 quittiert" in body and "quittiert " in body
+    assert 'class="alarm-block"' in body and "alarm-acked" not in body
+    assert alerts.acknowledge(conn, "no_rt_stop:1", NOW)
+    assert "alarm-acked" in dashboard.alarm_banner(alerts.active_alerts(conn), NOW).split("</style>")[-1]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_overview_acknowledge_and_end_buttons(cfg: Config, conn: sqlite3.Connection) -> None:
+    now = datetime.now(TZ)
+    stop = cfg.stops[0]
+    _run(conn, stop.id, now - timedelta(minutes=5), 12.0)
+    key = f"no_rt_stop:{stop.id}"
+    alerts.update_state(conn, [alerts.Finding(key, "no_rt_stop", "Halt 'x' 50%_;", "d")], now, 24)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert at.expander[0].label == "Alarme quittieren oder beenden"
+    assert "Halt 'x' 50%\\_;" in " ".join(m.value for m in at.markdown)  # Name wörtlich, nicht kursiv
+    at.button(key=f"ack_{key}").click().run()
+    assert not at.exception, at.exception
+    assert any("quittiert" in s.value for s in at.success)
+    [row] = alerts.active_alerts(conn)
+    assert row["ack_ts"] is not None
+    assert at.button(key=f"ack_{key}").disabled
+    assert "(1 quittiert)" in " ".join(m.value for m in at.markdown)
+    at.button(key=f"end_{key}").click().run()
+    assert any("beendet" in s.value for s in at.success)
+    assert alerts.active_alerts(conn) == []
+    assert "✓ Keine aktiven Alarme" in " ".join(m.value for m in at.markdown)
