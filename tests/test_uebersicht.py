@@ -116,7 +116,7 @@ def test_alarmed_stops_get_red_frame(conn: sqlite3.Connection) -> None:
     assert ids == {"1", "3", "4"}
     html = dashboard.hex_tiles(dashboard.stop_light_data(conn, stops.list_stops(conn), TZ, NOW), ids)
     assert html.count('class="hex-alarm"') == 3 and "⚠ Alarm" in html
-    tiles = html.split("</style>")[1]
+    tiles = html.rsplit("</style>", 1)[1]
     assert tiles.split("B-Halt")[0].count('class="hex-alarm"') == 1  # A-Halt mit Rahmen, B-Halt ohne
 
 

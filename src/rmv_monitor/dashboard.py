@@ -116,14 +116,14 @@ def stop_lights(
 # Farben mit weißer Schrift und Schatten: lesbar im hellen und im dunklen Design.
 _HEX_CSS = (
     "<style>"
-    # Wabe ohne feste Reihen: der Browser bricht nach verfügbarer Breite um. Kachel 160×184, Abstand 3px;
-    # Reihen überlappen um ein Viertel der Höhe (Reihenabstand 184 + 6 − 46 = 144px). Ein Platzhalter mit
-    # shape-outside rückt jede zweite Reihe um eine halbe Kachel + Abstand (83px) ein; Muster alle 2 Reihen.
+    # Wabe ohne feste Reihen: Kachel 160×184 + 3px Rand = 166px Raster; Reihen überlappen um ein Viertel
+    # der Höhe (Reihenabstand 184 + 3 − 43 = 144px). Container-Abfragen (_HEX_ROWS) legen je Breite die
+    # Kachelzahl n fest und rücken die erste Kachel jeder zweiten Reihe um eine halbe Kachel ein
+    # (n, n−1, n, …) – feste Ränder statt shape-outside, damit Zoom/Rundung die Reihen nicht verschiebt.
     ".hex-main{display:flex}"
-    ".hex-wabe{flex:1;min-width:0;font-size:0;padding:4px 0 46px 0}"
-    ".hex-wabe::before{content:'';width:83px;float:left;height:120%;"
-    "shape-outside:repeating-linear-gradient(#0000 0 285px,#000 0 288px)}"
-    ".hex-wabe>div{display:inline-flex;vertical-align:top;margin:3px 3px -43px 3px}"
+    ".hex-wabe{flex:1;min-width:0;container-type:inline-size;padding:4px 0 46px 0}"
+    ".hex-grid{display:flex;flex-wrap:wrap;align-items:flex-start}"
+    ".hex-grid>div{flex:none;margin:3px 3px -43px 3px}"
     ".hex{width:160px;height:184px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);"
     "display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;"
     "padding:40px 22px;box-sizing:border-box;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.85);"
@@ -141,6 +141,23 @@ _HEX_CSS = (
     ".hex-alarm>.hex{width:146px;height:168px;padding:38px 18px}"
     "</style>"
 )
+_HEX_PITCH = 166  # Kachelbreite + Rand links/rechts
+
+
+def _hex_rows_css(max_per_row: int = 30) -> str:
+    """Je Breite: Wabe genau n Kacheln breit (+1px gegen Rundung), jede zweite Reihe eine Kachel weniger und
+    eingerückt – Muster wiederholt sich alle 2n−1 Kacheln, ab Kachel n+1."""
+    rules = []
+    for n in range(2, max_per_row + 1):
+        lo, hi = n * _HEX_PITCH + 1, (n + 1) * _HEX_PITCH + 1
+        rules.append(
+            f"@container (width >= {lo}px) and (width < {hi}px){{.hex-grid{{width:{lo}px}}"
+            f".hex-grid>div:nth-child({2 * n - 1}n+{n + 1}){{margin-left:{3 + _HEX_PITCH // 2}px}}}}"
+        )
+    return "<style>" + "".join(rules) + "</style>"
+
+
+_HEX_ROWS = _hex_rows_css()
 _HEX_TEXT = {
     "no_rt": "keine Prognose",
     "no_departures": "keine Abfahrten",
@@ -189,7 +206,13 @@ def hex_tiles(lights: list[StopLight], alarmed: set[str] | frozenset[str] = froz
             + "</div>"
         )
         tiles.append(f'<div class="hex-alarm">{tile}</div>' if alarm else tile)
-    return _HEX_CSS + '<div class="hex-main"><div class="hex-wabe">' + "".join(tiles) + "</div></div>"
+    return (
+        _HEX_CSS
+        + _HEX_ROWS
+        + '<div class="hex-main"><div class="hex-wabe"><div class="hex-grid">'
+        + "".join(tiles)
+        + "</div></div></div>"
+    )
 
 
 # Statusfarben (fest): kritisch #dc3c3d, gut #0aac23, Warnung #fbb315 – immer mit Symbol und Text.
