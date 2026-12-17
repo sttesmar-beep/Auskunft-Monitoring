@@ -18,14 +18,14 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 ## Alarme (per Mail; Schwellen in `/etc/rmv-monitor/monitor.toml`, Abschnitt `[alerts]`)
 | Alarm | Bedeutung |
 |---|---|
-| Erfassung gestört | Eine Haltestelle ließ sich N-mal in Folge nicht abrufen (z. B. rmv.de blockt, Layout geändert) |
+| Erfassung gestört | Eine abgefragte Haltestelle ließ sich N-mal in Folge nicht abrufen (z. B. rmv.de blockt, Layout geändert); deaktivierte/gelöschte Haltestellen zählen nicht |
 | Keine Echtzeit an Haltestelle | Seit mindestens 15 min (`alerts.no_rt_stop_minutes`) Abfahrten auf der Tafel, aber **keine einzige** Prognose (ganze Tafel; fehlgeschlagene Messungen zählen nicht, die letzte gültige Messung muss jünger als 15 min sein). Bei 10-min-Takt meldet sich der Alarm also nach etwa 20 min |
 | Keine Echtzeit an allen Haltestellen | Seit mindestens 15 min (`alerts.no_rt_all_minutes`) an **allen** aktiven Haltestellen (mind. 2) keine Prognose – Echtzeitsystem im Hintergrund prüfen. Unabhängig vom Alarm je Haltestelle abschaltbar (0 = aus) |
 | Ausfall Echtzeit Betreiber | Ein Betreiber hatte **an allen Haltestellen zusammen** seit mindestens 30 min (`alerts.outage_window_min`) keine Prognose, bei mindestens 3 Fahrten (`alerts.outage_min_trips`), obwohl er sonst ≥ 80 % Quote hat (7 Tage). Liefert er an einer Haltestelle noch Prognosen, gibt es keinen Alarm |
 | Ausfall Echtzeit Linie | Nur für **überwachte Linien** (Dashboard: „Überwachte Linien“). Je Linie einstellbar: Minuten ohne Prognose (Standard 30), mindestens Fahrten (2), per Mail / per Teams, Überwachungszeit (z. B. 05:00–22:00; sonst ganztags). Ohne Eintrag gibt es keine Linien-Alarme |
 | Quote niedrig | Gesamtquote der letzten 60 min unter einer Schwelle – **standardmäßig aus** (`low_quote_threshold = 0`) |
-| Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich |
-| Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit |
+| Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich. Erst wenn die Linie schon am ersten Tag des Zeitraums gemessen wurde (neue Haltestellen/Linien also frühestens nach gut 2 Tagen); der Text nennt den tatsächlichen Beginn |
+| Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit (ebenfalls erst nach so langer Beobachtung) |
 | Erfassung unplausibel | Die letzten 3 Messungen einer Haltestelle (`alerts.implausible_runs`) kamen nur über den Ersatzweg (Text der Seite statt Datenabruf) **oder** hatten jeweils weniger als 30 % (`alerts.implausible_min_share`) der Abfahrten, die zu dieser Uhrzeit (± 1 h) in den letzten 7 Tagen üblich waren (mind. 5 Vergleichsmessungen). Meist hat rmv.de die Auskunft geändert – die Zahlen sind dann nicht verlässlich |
 | Messrunde zu lang | Eine Messrunde (letzte Messdauer je Haltestelle + Pausen) dauert mehr als 80 % des Messtakts (`alerts.slow_cycle_share`) – Takt verlängern oder Haltestellen reduzieren, sonst fallen Messungen aus |
 
@@ -58,6 +58,9 @@ Ganz oben die **aktiven Alarme**: gibt es welche, ein roter Block über die voll
 Alarm Art, Betroffenes und Dauer; Maus darauf zeigt Details), sonst eine schmale grüne Zeile „✓ Keine aktiven
 Alarme“.
 
+Lässt sich eine neue Haltestelle nach drei Messtakten nicht einrichten (Name passt nicht genau zum Vorschlag der
+RMV-Auskunft), erscheint unter dem Alarmblock ein **gelber Hinweis** mit dem Grund – nur im Dashboard, ohne Mail.
+
 Darunter links die **Wabe**: eine Sechseck-Kachel je Haltestelle nach der letzten Messung. Sie nutzt die
 verfügbare Breite: Auf breiten Bildschirmen stehen mehr Kacheln je Reihe, auf schmalen weniger. Farbe: 🟢 mindestens eine
 Prognose auf der Tafel, 🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle,
@@ -88,8 +91,8 @@ Zeilen steht dabei) und sind nach Fahrten ohne Echtzeit sortiert, meiste zuerst.
 Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen (direkt: `…/rmv-monitor?seite=haltestellen`):
 - **Hinzufügen:** nur den Namen eintragen, **genau** wie er in der RMV-Auskunft als Vorschlag erscheint
   (z. B. „Wiesbaden Hauptbahnhof“). Bei der nächsten Messung (spätestens nach einem Takt) sucht der Collector den
-  Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“;
-  dann den Eintrag löschen und mit dem richtigen Namen neu anlegen.
+  Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“
+  (nach drei Takten auch gelb in der Übersicht); dann den Eintrag löschen und mit dem richtigen Namen neu anlegen.
 - **Deaktivieren/Aktivieren:** deaktivierte Haltestellen werden nicht mehr gemessen und zählen für keinen Alarm;
   der Verlauf bleibt erhalten.
 - **Löschen** (mit Haken „Ja, wirklich löschen“): die Haltestelle wird nicht mehr gemessen und verschwindet aus

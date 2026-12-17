@@ -222,6 +222,8 @@ _BANNER_CSS = (
     ".alarm-block h3{color:#fff;margin:0 0 6px 0;padding:0;font-size:1.35rem}"
     ".alarm-block ul{margin:0;padding-left:20px}.alarm-block li{margin:2px 0;font-size:1rem}"
     ".alarm-block .since{opacity:.85;white-space:nowrap}"
+    ".setup-hint{border-left:6px solid #fbb315;background:rgba(251,179,21,.12);border-radius:6px;"
+    "padding:6px 14px;margin:0 0 8px 0}.setup-hint ul{margin:4px 0 0 0;padding-left:20px}"
     ".alarm-none{border-left:6px solid #0aac23;background:rgba(10,172,35,.12);border-radius:6px;"
     "padding:6px 14px;margin:0 0 8px 0;font-weight:600}"
     "</style>"
@@ -244,6 +246,21 @@ def alarm_banner(active: list[sqlite3.Row], now: datetime) -> str:
         )
     head = f"⚠ {n} aktiver Alarm" if n == 1 else f"⚠ {n} aktive Alarme"
     return _BANNER_CSS + f'<div class="alarm-block"><h3>{head}</h3><ul>{"".join(items)}</ul></div>'
+
+
+def setup_hint(stuck: list[stops.StopEntry]) -> str:
+    """Gelber Hinweis unter dem Alarmblock: Haltestellen, die sich nicht einrichten lassen (maskiert)."""
+    if not stuck:
+        return ""
+    items = "".join(f"<li><b>{html.escape(e.name)}</b> – {html.escape(e.note)}</li>" for e in stuck)
+    n = len(stuck)
+    head = "1 Haltestelle lässt" if n == 1 else f"{n} Haltestellen lassen"
+    return (
+        '<div class="setup-hint">'
+        f"<b>⏳ {head} sich nicht einrichten</b> – der Name muss <b>genau</b> dem Vorschlag in der "
+        "RMV-Auskunft entsprechen; auf der Seite „Haltestellen“ löschen und richtig neu anlegen."
+        f"<ul>{items}</ul></div>"
+    )
 
 
 _KPI_CSS = (
@@ -610,6 +627,7 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
         active = alerts.active_alerts(conn)
         history_rows = alerts.recent_alerts(conn, now - timedelta(days=7))
         lights = stop_light_data(conn, entries, tz, now)
+        stuck = stops.stuck_setups(conn, now, timedelta(minutes=3 * cfg.schedule.interval_min))
         runs = metrics.recent_runs(conn, now - timedelta(hours=24))
         last = db.last_run_ts(conn)
         load = metrics.cycle_load(
@@ -628,6 +646,8 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
         ]
 
     st.markdown(alarm_banner(active, now), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
+    if stuck:
+        st.markdown(_BANNER_CSS + setup_hint(stuck), unsafe_allow_html=True)  # Texte maskiert
 
     left, right = st.columns([3, 1], gap="medium")
     with left:

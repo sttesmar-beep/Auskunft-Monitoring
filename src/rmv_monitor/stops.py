@@ -16,7 +16,7 @@ import logging
 import sqlite3
 import unicodedata
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from rmv_monitor import alerts
 from rmv_monitor.config import Config, Stop
@@ -87,6 +87,22 @@ def list_stops(conn: sqlite3.Connection) -> list[StopEntry]:
     else:
         sql = "SELECT id, name, hafas_id, active, note FROM stops ORDER BY id"
     return [_entry(r) for r in conn.execute(sql).fetchall()]
+
+
+_STUCK_SQL = (
+    "SELECT id, name, hafas_id, active, note FROM stops WHERE hafas_id IS NULL AND active = 1 "
+    "AND note != '' AND created_ts <= ? AND deleted = 0 ORDER BY id"
+)
+
+
+def stuck_setups(conn: sqlite3.Connection, now: datetime, min_age: timedelta) -> list[StopEntry]:
+    """Aktive Haltestellen, die seit mindestens `min_age` angelegt sind und sich nicht einrichten lassen
+    (noch keine HAFAS-ID, aber schon ein Fehlversuch mit Hinweis – meist passt der Name nicht genau)."""
+    if not _has_table(conn):
+        return []
+    sql = _STUCK_SQL if _can_delete(conn) else _STUCK_SQL.replace(" AND deleted = 0", "")
+    rows = conn.execute(sql, (to_db_ts(now - min_age),)).fetchall()
+    return [_entry(r) for r in rows]
 
 
 def get(conn: sqlite3.Connection, rowid: int) -> StopEntry:

@@ -130,11 +130,14 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
     findings: list[Finding] = []
     active = _active_since(conn)
 
-    # Erfassung: letzte N Läufe einer Haltestelle alle fehlgeschlagen (z. B. 403/Timeout von rmv.de)
+    # Erfassung: letzte N Läufe einer Haltestelle alle fehlgeschlagen (z. B. 403/Timeout von rmv.de).
+    # Nur abgefragte Haltestellen – sonst käme der beim Deaktivieren still beendete Alarm sofort zurück.
+    queried = {stop.id for stop in cfg.stops}
     runs = metrics.recent_runs(conn, now - timedelta(days=1))
     by_stop: dict[str, list[metrics.RunStatus]] = defaultdict(list)
     for r in runs:
-        by_stop[r.stop_id].append(r)
+        if r.stop_id in queried:
+            by_stop[r.stop_id].append(r)
     for stop_id, rs in sorted(by_stop.items()):
         last = rs[-a.collector_failed_runs :]
         if len(last) >= a.collector_failed_runs and not any(r.ok for r in last):
@@ -238,36 +241,56 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
             )
         )
 
-    # Hinweis: Linie nie mit Echtzeit
-    states = metrics.trip_states(conn, now - timedelta(days=a.never_rt_days), now, h)
+    # Hinweis: Linie nie mit Echtzeit – nur für Linien, die schon seit Beginn des Zeitraums beobachtet werden
+    since_nrt = now - timedelta(days=a.never_rt_days)
+    states = metrics.trip_states(conn, since_nrt, now, h)
+    seen = metrics.first_seen(states, "line")
     for row in metrics.quote_by(states, "line"):
-        if row.eligible >= a.never_rt_min_trips and row.with_rt == 0:
+        first = seen.get(row.key)
+        if (
+            row.eligible >= a.never_rt_min_trips
+            and row.with_rt == 0
+            and first is not None
+            and metrics.observed_whole_period(first, since_nrt)
+        ):
             findings.append(
                 Finding(
                     key=f"never_rt:line:{row.key}",
                     kind="never_rt",
                     subject=f"Linie {row.key}",
-                    detail=f"seit {a.never_rt_days} Tagen keine Prognose ({row.eligible} Fahrten)",
+                    detail=(
+                        f"seit {first.astimezone(cfg.tz):%d.%m. %H:%M} keine Prognose ({row.eligible} "
+                        "Fahrten)"
+                    ),
                 )
             )
 
-    # Optional: Prognose dauerhaft = Sollzeit
+    # Optional: Prognose dauerhaft = Sollzeit (ebenfalls nur bei Beobachtung über den ganzen Zeitraum)
     if a.always_on_time_days > 0:
-        states_ot = metrics.trip_states(conn, now - timedelta(days=a.always_on_time_days), now, h)
+        since_ot = now - timedelta(days=a.always_on_time_days)
+        states_ot = metrics.trip_states(conn, since_ot, now, h)
+        seen_ot = metrics.first_seen(states_ot, "line")
         groups: dict[str, list[metrics.TripState]] = defaultdict(list)
         key_fn: Callable[[metrics.TripState], str] = metrics.DIMENSIONS["line"]
         for s in states_ot:
             if s.has_rt and not s.cancelled:
                 groups[key_fn(s)].append(s)
         for key, ss in sorted(groups.items()):
-            if len(ss) >= a.always_on_time_min_trips and all((s.max_abs_delay or 0) == 0 for s in ss):
+            first_ot = seen_ot.get(key)
+            if (
+                len(ss) >= a.always_on_time_min_trips
+                and all((s.max_abs_delay or 0) == 0 for s in ss)
+                and first_ot is not None
+                and metrics.observed_whole_period(first_ot, since_ot)
+            ):
                 findings.append(
                     Finding(
                         key=f"always_on_time:line:{key}",
                         kind="always_on_time",
                         subject=f"Linie {key}",
                         detail=(
-                            f"{len(ss)} Fahrten mit Prognose in {a.always_on_time_days} Tagen, "
+                            f"{len(ss)} Fahrten mit Prognose seit "
+                            f"{first_ot.astimezone(cfg.tz):%d.%m. %H:%M}, "
                             "alle 0 min Abweichung"
                         ),
                     )

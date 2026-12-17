@@ -229,12 +229,14 @@ _RULES: dict[str, Callable[[dict[str, Any], int], str]] = {
     ),
     "never_rt": lambda v, _i: (
         f"Alarm je Linie, wenn sie in den letzten **{v['alerts.never_rt_days']} Tagen** bei mindestens "
-        f"**{v['alerts.never_rt_min_trips']} Fahrten** keine einzige Prognose hatte."
+        f"**{v['alerts.never_rt_min_trips']} Fahrten** keine einzige Prognose hatte. Neue Linien und "
+        "Haltestellen erst, wenn sie so lange beobachtet werden."
     ),
     "always_on_time": lambda v, _i: (
         f"Alarm je Linie, wenn in den letzten **{v['alerts.always_on_time_days']} Tagen** alle ihre "
         "mindestens "
-        f"**{v['alerts.always_on_time_min_trips']} Fahrten** mit Prognose genau 0 min Abweichung hatten."
+        f"**{v['alerts.always_on_time_min_trips']} Fahrten** mit Prognose genau 0 min Abweichung hatten "
+        "(ebenfalls erst nach so langer Beobachtung)."
     ),
 }
 

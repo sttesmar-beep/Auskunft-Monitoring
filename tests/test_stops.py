@@ -256,3 +256,20 @@ def test_removed_during_measurement_not_saved(conn: sqlite3.Connection) -> None:
     assert stops.record_result(conn, stop, _result("", board=("3006907",)), T0) is None
     known = Stop("3011016", "Gießen Bahnhof")  # Datei-Haltestelle ohne Tabelleneintrag: wie bisher speichern
     assert stops.record_result(conn, known, _result("3011016", board=("3011016",)), T0) is not None
+
+
+def test_stuck_setups_after_three_cycles(conn: sqlite3.Connection) -> None:
+    """Haltestelle lässt sich nicht einrichten (Name passt nicht): nach 3 Takten Hinweis in der Übersicht."""
+    t0 = datetime(2026, 12, 16, 10, 0, tzinfo=TZ)
+    bad = stops.add_stop(conn, "Hanau Hbf 'x' 50%_;", t0)
+    stops.add_stop(conn, "Noch nicht gemessen", t0)  # noch kein Versuch: kein Hinweis
+    ok = stops.add_stop(conn, "Gut", t0)
+    stops.set_hafas_id(conn, ok.rowid, "1", t0)
+    stops.set_note(conn, bad.rowid, "Kein Vorschlag „Hanau Hbf“ gefunden", t0 + timedelta(minutes=1))
+    assert stops.stuck_setups(conn, t0 + timedelta(minutes=29), min_age=timedelta(minutes=30)) == []
+    stuck = stops.stuck_setups(conn, t0 + timedelta(minutes=30), min_age=timedelta(minutes=30))
+    assert [(e.name, e.note) for e in stuck] == [
+        ("Hanau Hbf 'x' 50%_;", "Kein Vorschlag „Hanau Hbf“ gefunden")
+    ]
+    stops.set_active(conn, bad.rowid, False, t0 + timedelta(minutes=31))
+    assert stops.stuck_setups(conn, t0 + timedelta(hours=2), min_age=timedelta(minutes=30)) == []

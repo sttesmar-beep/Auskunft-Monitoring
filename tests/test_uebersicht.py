@@ -244,3 +244,11 @@ def test_kpi_tiles_wrap_and_format() -> None:
     )
     assert "\n\n" not in html
     assert "–" in dashboard.kpi_tiles(metrics.QuoteRow("gesamt", 0, 0, 0))  # keine Fahrten
+
+
+def test_setup_hint_is_escaped_and_explains_fix() -> None:
+    entries = [stops.StopEntry(1, "Halt <b>x</b>", None, True, 'Kein Vorschlag "x" <i>')]
+    html = dashboard.setup_hint(entries)
+    assert "<b>x</b>" not in html and "&lt;b&gt;x&lt;/b&gt;" in html and "&lt;i&gt;" in html
+    assert "genau" in html and "Haltestellen" in html
+    assert dashboard.setup_hint([]) == ""

@@ -128,6 +128,26 @@ def quote_by(states: Iterable[TripState], dimension: str) -> list[QuoteRow]:
     return sorted((summarize(k, v) for k, v in groups.items()), key=_sort_key)
 
 
+def first_seen(states: Iterable[TripState], dimension: str) -> dict[str, datetime]:
+    """Früheste Sollzeit je Linie/Haltestelle/Betreiber in den geladenen Fahrten (= seit wann beobachtet)."""
+    key_fn = DIMENSIONS[dimension]
+    out: dict[str, datetime] = {}
+    for s in states:
+        k = key_fn(s)
+        if k not in out or s.planned < out[k]:
+            out[k] = s.planned
+    return out
+
+
+# Hinweise „seit N Tagen …“: die Linie muss schon am ersten Tag des Zeitraums vorkommen, sonst ist sie zu
+# neu für eine Aussage (neue Haltestelle/Linie). Ein Tag Spielraum für Linien, die nicht täglich fahren.
+OBSERVED_SLACK = timedelta(days=1)
+
+
+def observed_whole_period(first: datetime | None, since: datetime) -> bool:
+    return first is not None and first <= since + OBSERVED_SLACK
+
+
 def overall(states: Iterable[TripState]) -> QuoteRow:
     return summarize("gesamt", states)
 

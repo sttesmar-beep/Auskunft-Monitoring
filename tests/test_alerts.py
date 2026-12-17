@@ -67,23 +67,48 @@ def test_no_outage_for_line_that_never_had_realtime(conn: sqlite3.Connection, cf
 def test_never_rt_and_low_quote(conn: sqlite3.Connection, cfg: Config) -> None:
     a = replace(cfg.alerts, always_on_time_days=0, low_quote_min_trips=5, low_quote_threshold=0.85)
     cfg = replace(cfg, alerts=a)
+    fill(conn, 6, T0 - timedelta(days=3) + timedelta(hours=1), rt=False, line="Bus X34", op="RMV")
     last = fill(conn, 6, T0, rt=False, line="Bus X34", op="RMV")
+    found = alerts.evaluate(conn, cfg, last)
+    assert "never_rt:line:Bus X34 · RMV" in kinds(found)
+    assert "low_quote:gesamt" in kinds(found)
+    hint = next(f for f in found if f.kind == "never_rt")
+    assert hint.detail.startswith("seit 13.12. 11:05 keine Prognose")  # tatsächlicher Beginn, nicht „3 Tage“
+
+
+def test_never_rt_and_always_on_time_need_full_period(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Neue Linie/Haltestelle: nach einer Stunde Daten noch kein „seit 3 Tagen“-Hinweis."""
+    a = replace(cfg.alerts, always_on_time_min_trips=5)
+    cfg = replace(cfg, alerts=a)
+    fill(conn, 8, T0, rt=False, line="Bus 99", op="Neu GmbH")
+    last = fill(conn, 8, T0, rt=True, line="Bus 7", op="Neu GmbH")
     found = kinds(alerts.evaluate(conn, cfg, last))
-    assert "never_rt:line:Bus X34 · RMV" in found
-    assert "low_quote:gesamt" in found
+    assert not [k for k in found if k.startswith(("never_rt", "always_on_time"))], found
 
 
 def test_always_on_time(conn: sqlite3.Connection, cfg: Config) -> None:
+    fill(conn, 4, T0 - timedelta(days=cfg.alerts.always_on_time_days) + timedelta(hours=3), rt=True)
     last = fill(conn, 12, T0, rt=True)
     assert "always_on_time:line:Bus 1 · SWG" in kinds(alerts.evaluate(conn, cfg, last))
 
 
 def test_collector_failures(conn: sqlite3.Connection, cfg: Config) -> None:
+    stop_id = cfg.stops[0].id
     for i in range(3):
-        db.save_run(conn, RunResult("936433", T0 + timedelta(minutes=10 * i), False, None, [], "HTTP 403"))
+        db.save_run(conn, RunResult(stop_id, T0 + timedelta(minutes=10 * i), False, None, [], "HTTP 403"))
     found = alerts.evaluate(conn, cfg, T0 + timedelta(minutes=30))
     f = next(f for f in found if f.kind == "collector")
-    assert "HTTP 403" in f.detail
+    assert f.key == f"collector:{stop_id}" and "HTTP 403" in f.detail
+
+
+def test_collector_failures_only_for_queried_stops(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Deaktivierte/gelöschte Haltestelle: ihre alten Fehlmessungen lösen keinen neuen Alarm aus
+    (sonst neue Meldung nach dem stillen Beenden und später eine falsche OK-Meldung)."""
+    for i in range(3):
+        db.save_run(conn, RunResult("936433", T0 + timedelta(minutes=10 * i), False, None, [], "Timeout"))
+    assert "936433" not in [s.id for s in cfg.stops]
+    found = alerts.evaluate(conn, cfg, T0 + timedelta(minutes=40))
+    assert not [f for f in found if f.kind == "collector"]
 
 
 def test_state_new_reminder_resolved(conn: sqlite3.Connection, cfg: Config) -> None:
