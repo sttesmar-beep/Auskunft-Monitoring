@@ -335,11 +335,12 @@ def cycle_card(load: metrics.CycleLoad | None) -> str:
         room = "über der Grenze – Takt verlängern oder Haltestellen reduzieren"
     else:
         room = f"→ Platz für ca. {load.free_stops} weitere Haltestellen"
+    lanes = f" · {load.parallel} gleichzeitig" if load.parallel > 1 else ""
     return _CYCLE_CSS + (
         f'<div class="cyc cyc-{load.level}"><b>{_CYCLE_ICON[load.level]} Messrunde</b><br>'
         f'<span class="big">{m}:{sec:02d} min</span> von {interval} min Takt ({pct}&nbsp;%)<br>'
         f"Ø {_num(load.avg_stop_s)} s je Haltestelle + {_num(load.pause_s)} s Pause · "
-        f"{load.stops} Haltestellen · Grenze {limit}&nbsp;% des Takts<br><b>{room}</b></div>"
+        f"{load.stops} Haltestellen{lanes} · Grenze {limit}&nbsp;% des Takts<br><b>{room}</b></div>"
     )
 
 
@@ -693,6 +694,7 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
             cfg.schedule.interval_min,
             cfg.alerts.slow_cycle_share,
             now - timedelta(days=1),
+            cfg.schedule.parallel,
         )
         heat_days = 1 if st.session_state.get("heat_range", "24 h") == "24 h" else 7
         heat_states = [

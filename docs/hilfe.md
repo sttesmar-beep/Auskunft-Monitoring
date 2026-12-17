@@ -81,7 +81,8 @@ Rechts die Kennzahlen für den gewählten Zeitraum (2×2, bei wenig Platz untere
 Haltestellen dauert (letzte Messdauer je Haltestelle + Pausen, dieselbe Schätzung wie der Alarm „Messrunde zu
 lang“), im Verhältnis zum Takt. ✓ grün unter 60 %, ⚠ gelb bis zur Grenze (Einstellung „Messrunde zu lang“,
 Standard 80 %; ist der Alarm aus, gilt 100 %), ⛔ rot darüber. „Platz für ca. N weitere Haltestellen“ rechnet mit
-der Ø-Dauer je Haltestelle + Pause. Die Ø-Dauer je Haltestelle (24 h) steht auf der Seite „Haltestellen“.
+der Ø-Dauer je Haltestelle + Pause. Bei 2 gleichzeitigen Abfragen wird beides auf die zwei Stränge verteilt
+(grobe Schätzung; die echte Dauer steht im Protokoll). Die Ø-Dauer je Haltestelle (24 h) steht auf der Seite „Haltestellen“.
 
 **Echtzeitquote je Stunde** (Heatmap): Zeilen = abgefragte Haltestellen oder Betreiber, Spalten = Sollzeit-Stunde,
 letzte 24 h oder 7 Tage (eigene Auswahl, unabhängig vom Zeitraum links). Grau = um die Vergleichsquote des
@@ -128,7 +129,8 @@ nur Dashboard); ausgeschaltete Alarmarten stehen in der letzten Zeile „Aus: �
   Stunden, **Meldewege speichern**; dazu **Testmail senden**, **Testnachricht an Teams** und **Probealarm
   senden** (schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Meldung dazu, genau wie im Ernstfall,
   mit `PROBE` im Betreff; der Alarmzustand bleibt unberührt).
-- **Messbetrieb**: Messtakt (im Dashboard mindestens 10 min), Betriebszeit, Wochentage, **Messbetrieb speichern**.
+- **Messbetrieb**: Messtakt (im Dashboard mindestens 10 min), Betriebszeit, Wochentage, gleichzeitige Abfragen
+  (1 = nacheinander, 2 = zwei Browser versetzt; kürzere Runde, mehr Last), **Messbetrieb speichern**.
 - **Protokoll**: jede Änderung mit Zeitpunkt; **Zurücksetzen** aller Einstellungen (erst nach dem Haken
   „Ja, alle Einstellungen zurücksetzen“; danach gilt wieder `monitor.toml`).
 

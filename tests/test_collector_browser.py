@@ -376,15 +376,10 @@ def test_new_stop_without_id(fast_cfg: Config, tmp_path: Path, caplog: pytest.Lo
     assert all(p.name.startswith("neu_") for p in (tmp_path / "debug").iterdir())
 
 
-# Variante: Die App merkt sich die letzte Suche und lädt beim nächsten Aufruf sofort deren Tafel
-# (denkbar bei einer gemeinsamen Browsersitzung je Messrunde).
+# Seite, die beim Start noch eine Tafel für eine andere Haltestelle (936433) abruft, bevor gesucht wird
 STALE_HTML = SEARCH_HTML.replace(
     "gate('ServerInfo').then(",
-    "if (localStorage.getItem('last')) { gate('StationBoard', {req: {stbLoc: {lid: 'A=1@O=Alt@L='"
-    " + localStorage.getItem('last') + '@'}}}); }\ngate('ServerInfo').then(",
-).replace(
-    "  document.getElementById('tafel').innerText = TAFEL;",
-    "  localStorage.setItem('last', gewaehlt);\n  document.getElementById('tafel').innerText = TAFEL;",
+    "gate('StationBoard', {req: {stbLoc: {lid: 'A=1@O=Alt@L=936433@'}}});\ngate('ServerInfo').then(",
 )
 
 
@@ -399,24 +394,32 @@ def _collect_many(cfg: Config, hook: Callable[[BrowserContext], None], stops: li
         raise
 
 
-def test_one_session_per_round_consent_once(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
-    """Eine Browsersitzung je Messrunde: Cookie-Dialog nur bei der ersten Haltestelle; Zeiten im Protokoll."""
+def test_fresh_session_per_stop(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    """Jede Haltestelle bekommt eine eigene, frische Browsersitzung mit eigenem Cookie-Dialog.
+
+    Eine gemeinsame Sitzung je Runde (Dez. 2026) brach auf der echten Seite ab der zweiten Haltestelle
+    die Suche ab; die nachgestellte Seite zeigte das nicht. Darum hält dieser Test die frische Sitzung fest.
+    """
     caplog.set_level(logging.INFO, logger="rmv_monitor.collector")
     body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
-    hook = _hook(200, body, html=SEARCH_HTML)
+    inner = _hook(200, body, html=SEARCH_HTML)
+    contexts: list[BrowserContext] = []
+
+    def hook(context: BrowserContext) -> None:
+        contexts.append(context)
+        inner(context)
+
     stop = Stop("936433", "Gießen Bahnhof")
     results = _collect_many(fast_cfg, hook, [stop, stop, stop])
     assert [r.ok for r in results] == [True, True, True], [r.error for r in results]
-    assert caplog.text.count("Cookie-Dialog bestätigt") == 1
+    assert len(contexts) == 3 and len({id(c) for c in contexts}) == 3
+    assert caplog.text.count("Cookie-Dialog bestätigt") == 3
     assert "Zeiten: Laden " in caplog.text and " · Suche " in caplog.text and " · Nachlauf " in caplog.text
-    # ohne Cookie-Wartezeit ist die zweite Haltestelle deutlich schneller
-    assert results[1].duration_s is not None and results[0].duration_s is not None
-    assert results[1].duration_s < results[0].duration_s
 
 
 @pytest.mark.parametrize("direct_wait_s", [0, 1])
 def test_stale_board_of_previous_stop_is_ignored(fast_cfg: Config, direct_wait_s: float) -> None:
-    """Liegengebliebene Tafel der vorigen Haltestelle (936433) zählt nicht für die nächste (936400)."""
+    """Eine fremde Tafel (936433), die die Seite von sich aus lädt, zählt nicht für die gesuchte (936400)."""
     cfg = replace(fast_cfg, collector=replace(fast_cfg.collector, direct_wait_s=direct_wait_s))
     body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
     log: dict[str, list[str]] = {}
@@ -428,3 +431,31 @@ def test_stale_board_of_previous_stop_is_ignored(fast_cfg: Config, direct_wait_s
     assert any("@L=936433@" in p and "O=Alt" in p for p in log["stb_post"])  # die alte Tafel kam wirklich
     assert second.board_stop_ids == ("936400",)
     assert {d.stop_id for d in second.departures} == {"936400"} and len(second.departures) == 6
+
+
+def test_two_lanes_with_real_browser(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    """Zwei Stränge mit echtem Chromium (je Thread ein Playwright): alle Haltestellen richtig gemessen."""
+    import functools
+    import os
+
+    from rmv_monitor import scheduler
+
+    caplog.set_level(logging.INFO)
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    hook = _hook(200, body, html=SEARCH_HTML)
+    clock = lambda: datetime(2026, 12, 16, 10, 20, tzinfo=TZ)  # noqa: E731
+    cfg = replace(fast_cfg, schedule=replace(fast_cfg.schedule, parallel=2, pause_between_stops_s=0))
+    stops = tuple(Stop("936433", "Gießen Bahnhof") for _ in range(4))
+    factory = functools.partial(Collector, context_hook=hook, clock=clock)
+    try:
+        res = scheduler.run_cycle(
+            cfg, Path(os.environ["RMV_MONITOR_DB"]), stops=stops, save=False, collector_factory=factory
+        )
+    except Exception as exc:  # pragma: no cover - nur ohne Browser
+        if "Executable doesn't exist" in str(exc):
+            pytest.skip("Chromium für Playwright nicht installiert")
+        raise
+    assert [r.ok for r in res] == [True] * 4, [r.error for r in res]
+    assert caplog.text.count("Cookie-Dialog bestätigt") == 4
+    assert "(2 gleichzeitig)" in caplog.text and "Messstrang ausgefallen" not in caplog.text
+    assert "Startsperre" not in caplog.text  # die Sperre wurde jedes Mal nach dem Cookie-Dialog frei

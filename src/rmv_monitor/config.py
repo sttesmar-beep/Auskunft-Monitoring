@@ -140,13 +140,18 @@ def watched_lines(value: Any) -> tuple[WatchedLine, ...]:
     return tuple(sorted(out, key=lambda w: w.line))
 
 
+# Höchstens so viele gleichzeitige Abfragen (Server mit 1 Prozessorkern: mehr bringt nichts)
+MAX_PARALLEL = 2
+
+
 @dataclass(frozen=True)
 class Schedule:
     interval_min: int = 10
     start: time = time(5, 0)
     end: time = time(23, 0)
     weekdays: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)  # ISO: 1 = Montag
-    pause_between_stops_s: float = 5.0
+    pause_between_stops_s: float = 2.0
+    parallel: int = 1  # gleichzeitige Abfragen (versetzt, siehe Collector.start_lock); 1 = nacheinander
 
 
 @dataclass(frozen=True)
@@ -277,6 +282,10 @@ def validate_schedule(schedule: Schedule) -> Schedule:
         raise ConfigError("schedule.interval_min muss eine ganze Zahl sein")
     if not 1 <= schedule.interval_min <= 240:
         raise ConfigError("schedule.interval_min muss zwischen 1 und 240 liegen")
+    if isinstance(schedule.parallel, bool) or not isinstance(schedule.parallel, int):
+        raise ConfigError("schedule.parallel muss eine ganze Zahl sein")
+    if not 1 <= schedule.parallel <= MAX_PARALLEL:
+        raise ConfigError(f"schedule.parallel muss zwischen 1 und {MAX_PARALLEL} liegen")
     return replace(schedule, weekdays=tuple(sorted(set(wd))))
 
 

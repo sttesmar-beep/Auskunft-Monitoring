@@ -106,10 +106,11 @@ Zugang wieder abschalten (Dashboard nur noch per SSH-Tunnel):
 sudo rm /etc/rmv-monitor/compose.override.yaml && cd /opt/rmv-monitor && sudo docker compose up -d
 ```
 
-## Messung beschleunigen (Wartezeiten)
-Seit 12/2026 nutzt der Collector **eine Browsersitzung je Messrunde** (Cookie-Dialog nur bei der ersten
-Haltestelle) und schreibt je Haltestelle die Dauer der Schritte ins Protokoll („Zeiten: Laden … · Cookie … ·
-Suche … · Tafel … · Nachlauf …“). Die Wartezeiten stehen in `/etc/rmv-monitor/monitor.toml`, Abschnitt
+## Messung beschleunigen (Wartezeiten, Pause, gleichzeitige Abfragen)
+Jede Haltestelle wird in einer **frischen Browsersitzung** gemessen (mit eigenem Cookie-Dialog). Eine gemeinsame
+Sitzung je Runde wurde am 17.12.2026 ausprobiert und zurückgenommen: Auf der echten Seite brach ab der zweiten
+Haltestelle die Suche ab (0 Abfahrten, „Erfassung gestört“). Je Haltestelle steht die Dauer der Schritte im
+Protokoll („Zeiten: Laden … · Cookie … · Suche … · Tafel … · Nachlauf …“). Die Wartezeiten stehen in `/etc/rmv-monitor/monitor.toml`, Abschnitt
 `[collector]`; eine ältere Datei enthält noch `settle_s = 3` und `direct_wait_s = 3`. Auf die neuen Werte stellen
 (Sicherung `monitor.toml.bak` wird angelegt):
 ```bash
@@ -126,6 +127,29 @@ Zurück auf die alten Werte, falls Messungen danach öfter scheitern:
 ```bash
 sudo cp /etc/rmv-monitor/monitor.toml.bak /etc/rmv-monitor/monitor.toml
 ```
+
+**Pause zwischen zwei Haltestellen:** Standard jetzt 2 s (vorher 5 s). Eine ältere `monitor.toml` enthält noch
+`pause_between_stops_s = 5`; auf 2 s stellen:
+```bash
+sudo sed -i -E 's/^pause_between_stops_s *= *[0-9.]+/pause_between_stops_s = 2/' /etc/rmv-monitor/monitor.toml
+```
+```bash
+grep pause_between_stops_s /etc/rmv-monitor/monitor.toml
+```
+
+**Gleichzeitige Abfragen:** Im Dashboard unter Alarme & Einstellungen → Messbetrieb → „Gleichzeitige Abfragen“
+(1 = nacheinander, Standard; 2 = versetzt gleichzeitig). Bei 2 misst ein zweiter Browser mit; Browserstart, Laden
+und Cookie-Dialog macht immer nur einer (Startsperre), Suche, Warten und Pause laufen gleichzeitig. Braucht etwa
+300 MB mehr Arbeitsspeicher; mehr als 2 ist bei einem Prozessorkern nicht vorgesehen. Gilt ab der nächsten Runde.
+Dauer der Runden ansehen (Zeile „Messung: … s (2 gleichzeitig)“):
+```bash
+cd /opt/rmv-monitor && sudo docker compose logs --tail 300 collector | grep 'Messung:'
+```
+Prozessorlast während einer Runde (eine Minute, alle 5 s):
+```bash
+for i in $(seq 12); do sudo docker stats --no-stream --format '{{.CPUPerc}}' rmv-monitor-collector-1; sleep 5; done
+```
+Scheitern danach mehr Messungen (Zeitüberschreitung, „Erfassung gestört“), im Dashboard wieder auf 1 stellen.
 
 ## Update
 Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten

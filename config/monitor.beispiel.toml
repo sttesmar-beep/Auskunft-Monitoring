@@ -25,7 +25,8 @@ interval_min = 10            # Takt in Minuten, Raster ab Mitternacht (:00, :10,
 start = "05:00"              # Betriebszeit (lokale Zeit); über Mitternacht möglich, z. B. "04:30" bis "01:00"
 end = "23:00"
 weekdays = [1, 2, 3, 4, 5, 6, 7]   # 1 = Montag … 7 = Sonntag
-pause_between_stops_s = 5    # Pause zwischen zwei Haltestellen (schont rmv.de)
+pause_between_stops_s = 2    # Pause zwischen zwei Haltestellen (schont rmv.de)
+parallel = 1                 # gleichzeitige Abfragen, 1 oder 2 (versetzt gestartet; auch im Dashboard)
 
 [metrics]
 horizon_min = 30             # nur Abfahrten in den nächsten N Minuten zählen

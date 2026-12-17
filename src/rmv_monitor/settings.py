@@ -49,6 +49,9 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("schedule.end", "Betriebszeit bis", "time"),
     Setting("schedule.weekdays", "Wochentage", "weekdays"),
     Setting(
+        "schedule.parallel", "Gleichzeitige Abfragen (versetzt gestartet)", "int", 1, config.MAX_PARALLEL
+    ),
+    Setting(
         "alerts.no_rt_all_minutes",
         "Keine Echtzeit an allen Haltestellen: nach Minuten (0 = aus)",
         "int",

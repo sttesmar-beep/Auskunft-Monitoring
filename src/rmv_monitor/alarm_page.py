@@ -629,6 +629,17 @@ def _schedule_tab(
             format_func=lambda d: settings.WEEKDAYS[d],
             key="set_schedule.weekdays",
         )
+        values["schedule.parallel"] = st.radio(
+            "Gleichzeitige Abfragen",
+            list(range(1, config.MAX_PARALLEL + 1)),
+            index=min(current["schedule.parallel"], config.MAX_PARALLEL) - 1,
+            format_func=lambda n: "1 – nacheinander" if n == 1 else f"{n} – versetzt gleichzeitig",
+            horizontal=True,
+            key="set_schedule.parallel",
+            help="Bei 2 misst ein zweiter Browser gleichzeitig. Browserstart, Seite laden und Cookie-Dialog "
+            "macht immer nur einer, Suche und Warten laufen gleichzeitig. Die Runde wird kürzer, braucht "
+            "aber etwa 300 MB mehr Arbeitsspeicher und fragt rmv.de dichter ab.",
+        )
         st.caption("Messtakt im Dashboard mindestens 10 min (Last auf rmv.de). Gilt ab dem nächsten Takt.")
         if st.form_submit_button("Messbetrieb speichern"):
             _save(conn, file_cfg, values, now)

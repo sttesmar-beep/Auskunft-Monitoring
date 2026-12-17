@@ -449,7 +449,11 @@ def _quality(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
     interval_s = cfg.schedule.interval_min * 60
     if share > 0 and cfg.stops:
         est = metrics.cycle_estimate_s(
-            conn, [s.id for s in cfg.stops], cfg.schedule.pause_between_stops_s, now - timedelta(days=1)
+            conn,
+            [s.id for s in cfg.stops],
+            cfg.schedule.pause_between_stops_s,
+            now - timedelta(days=1),
+            cfg.schedule.parallel,
         )
         if est is not None and est > share * interval_s:
             out.append(

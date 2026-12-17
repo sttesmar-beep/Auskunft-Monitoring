@@ -39,6 +39,10 @@ def next_tick(now: datetime, interval_min: int) -> datetime:
     return midnight + timedelta(seconds=(int(elapsed // step) + 1) * step)
 
 
+def _wait(seconds: float, stop_event: threading.Event | None) -> None:
+    (stop_event or threading.Event()).wait(seconds)
+
+
 def run_cycle(
     cfg: Config,
     db_file: Path,
@@ -48,22 +52,54 @@ def run_cycle(
     stop_event: threading.Event | None = None,
     collector_factory: Callable[..., AbstractContextManager[Any]] = Collector,
 ) -> list[db.RunResult]:
-    results: list[db.RunResult] = []
+    """Eine Messrunde. Bei `schedule.parallel` > 1 messen so viele Stränge gleichzeitig, jeder mit eigenem
+    Browser; eine gemeinsame Startsperre sorgt dafür, dass immer nur einer startet/lädt (versetzt)."""
+    todo = stops or cfg.stops
+    lanes = max(1, min(cfg.schedule.parallel, len(todo)))
+    measured: list[db.RunResult | None] = [None] * len(todo)
+    queue = iter(range(len(todo)))
+    queue_lock = threading.Lock()
+    extra: dict[str, Any] = {"start_lock": threading.Lock()} if lanes > 1 else {}
     started = time.monotonic()
-    with collector_factory(cfg, debug_dir=debug_dir) as collector:
-        for i, stop in enumerate(stops or cfg.stops):
-            if stop_event and stop_event.is_set():
-                break
-            if i and cfg.schedule.pause_between_stops_s:
-                if stop_event:
-                    stop_event.wait(cfg.schedule.pause_between_stops_s)
-                else:
-                    threading.Event().wait(cfg.schedule.pause_between_stops_s)
-            results.append(collector.collect(stop))
+
+    def lane() -> None:
+        with collector_factory(cfg, debug_dir=debug_dir, **extra) as collector:
+            first = True
+            while not (stop_event and stop_event.is_set()):
+                with queue_lock:
+                    i = next(queue, None)
+                if i is None:
+                    return
+                if not first and cfg.schedule.pause_between_stops_s:
+                    _wait(cfg.schedule.pause_between_stops_s, stop_event)
+                first = False
+                measured[i] = collector.collect(todo[i])
+
+    if lanes == 1:
+        lane()
+    else:
+        errors: list[BaseException] = []
+
+        def guarded() -> None:
+            try:
+                lane()
+            except BaseException as exc:  # Browser startet nicht: der andere Strang übernimmt den Rest
+                log.warning("Messstrang ausgefallen: %s", exc)
+                errors.append(exc)
+
+        threads = [threading.Thread(target=guarded, name=f"messung-{n + 1}") for n in range(lanes)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if len(errors) == lanes:
+            raise errors[0]
+    pairs = [(stop, r) for stop, r in zip(todo, measured, strict=True) if r is not None]
+    results = [r for _, r in pairs]
     if save:
         with db.opened(db_file) as conn:
             now = datetime.now(cfg.tz)
-            for stop, r in zip(stops or cfg.stops, results, strict=False):
+            for stop, r in pairs:
                 kept = stops_mod.record_result(conn, stop, r, now)
                 if kept is not None:
                     db.save_run(conn, kept)
@@ -77,10 +113,12 @@ def run_cycle(
         )
     ok = sum(r.ok for r in results)
     log.info(
-        "Messung: %d/%d Haltestellen ok, %d Abfahrten",
+        "Messung: %d/%d Haltestellen ok, %d Abfahrten, %.0f s%s",
         ok,
         len(results),
         sum(len(r.departures) for r in results),
+        elapsed,
+        f" ({lanes} gleichzeitig)" if lanes > 1 else "",
     )
     return results
 

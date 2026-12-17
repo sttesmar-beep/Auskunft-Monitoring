@@ -352,17 +352,21 @@ def _last_durations(conn: sqlite3.Connection, since: datetime) -> dict[str, floa
 
 
 def cycle_estimate_s(
-    conn: sqlite3.Connection, stop_ids: Iterable[str], pause_s: float, since: datetime
+    conn: sqlite3.Connection, stop_ids: Iterable[str], pause_s: float, since: datetime, parallel: int = 1
 ) -> float | None:
-    """Geschätzte Dauer einer Messrunde: letzte Messdauer je Haltestelle (seit `since`) + Pausen dazwischen.
+    """Geschätzte Dauer einer Messrunde: letzte Messdauer je Haltestelle (seit `since`) + Pausen dazwischen,
+    bei gleichzeitigen Abfragen auf die Stränge verteilt.
 
+    Die Messdauer enthält bei mehreren Strängen auch das Warten auf die Startsperre; geteilt durch die
+    Stränge ist das eine grobe Schätzung (die tatsächliche Dauer steht im Protokoll „Messrunde …“).
     None, wenn es seit `since` keine Messung dieser Haltestellen gibt.
     """
     ids = set(stop_ids)
     durations = [d for sid, d in _last_durations(conn, since).items() if sid in ids]
     if not durations:
         return None
-    return round(sum(durations) + pause_s * (len(ids) - 1), 2)
+    lanes = max(min(parallel, len(ids)), 1)
+    return round((sum(durations) + pause_s * (len(ids) - lanes)) / lanes, 2)
 
 
 CYCLE_WARN_SHARE = 0.6  # ab diesem Anteil des Takts gelb (Grenze = Alarm „Messrunde zu lang“)
@@ -378,6 +382,7 @@ class CycleLoad:
     avg_stop_s: float  # Ø Dauer der letzten Messung je Haltestelle
     pause_s: float  # Pause zwischen zwei Haltestellen
     limit_share: float = 0.8  # Grenze als Anteil des Takts (= alerts.slow_cycle_share; aus → 100 %)
+    parallel: int = 1  # gleichzeitige Abfragen (schedule.parallel)
 
     @property
     def share(self) -> float:
@@ -386,7 +391,7 @@ class CycleLoad:
     @property
     def free_stops(self) -> int:
         """So viele Haltestellen passen noch hinein, bis die Runde die Grenze erreicht (nie negativ)."""
-        per_stop = max(self.avg_stop_s + self.pause_s, 1.0)
+        per_stop = max((self.avg_stop_s + self.pause_s) / max(self.parallel, 1), 1.0)
         return max(int((self.limit_share * self.interval_s - self.cycle_s) // per_stop), 0)
 
     @property
@@ -404,10 +409,11 @@ def cycle_load(
     interval_min: int,
     limit_share: float,
     since: datetime,
+    parallel: int = 1,
 ) -> CycleLoad | None:
     """Messrunde und freie Kapazität; None ohne Messung. limit_share 0 (Alarm aus) zählt als 100 %."""
     ids = set(stop_ids)
-    cycle = cycle_estimate_s(conn, ids, pause_s, since)
+    cycle = cycle_estimate_s(conn, ids, pause_s, since, parallel)
     if cycle is None:
         return None
     durations = [d for sid, d in _last_durations(conn, since).items() if sid in ids]
@@ -418,6 +424,7 @@ def cycle_load(
         avg_stop_s=round(sum(durations) / len(durations), 2),
         pause_s=pause_s,
         limit_share=limit_share or 1.0,
+        parallel=parallel,
     )
 
 

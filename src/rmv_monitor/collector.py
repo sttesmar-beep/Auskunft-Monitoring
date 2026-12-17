@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -343,61 +344,75 @@ class _Steps:
 
 
 class Collector:
+    """Misst Haltestellen mit einem eigenen Browser; jede Haltestelle in einer frischen Sitzung.
+
+    Eine gemeinsame Sitzung für die ganze Runde (Cookie-Dialog nur einmal) brach auf der echten Seite ab
+    der zweiten Haltestelle die Suche ab (Dez. 2026) – darum bewusst je Haltestelle neu.
+    `start_lock` (bei mehreren gleichzeitigen Collectoren): Browserstart, Laden und Cookie-Dialog – die
+    rechenintensiven Schritte – macht immer nur einer; Suche, Warten und Pause laufen gleichzeitig.
+    """
+
     def __init__(
         self,
         cfg: Config,
         debug_dir: Path | None = None,
         context_hook: Callable[[BrowserContext], None] | None = None,
         clock: Callable[[], datetime] | None = None,
+        start_lock: threading.Lock | None = None,
     ) -> None:
         self.cfg = cfg
         self.debug_dir = debug_dir
         self.context_hook = context_hook  # Tests: Netzwerk umleiten
         self.clock = clock or (lambda: datetime.now(cfg.tz))
+        self.start_lock = start_lock
+        # Höchstens so lange auf die Startsperre warten (Laden, Neuladen, Cookie-Dialog des anderen Strangs);
+        # danach mit Warnung trotzdem starten, damit ein hängender Strang nie die ganze Messung anhält.
+        self.start_wait_s = 2 * cfg.collector.page_timeout_s + cfg.collector.consent_wait_s
         self._pw: Playwright | None = None
         self._browser: Browser | None = None
-        # Eine Browsersitzung für die ganze Messrunde: Cookie-Dialog nur einmal. Nach jedem Fehler neu.
-        self._context: BrowserContext | None = None
-        self._consented = False
+
+    def _acquire_start(self) -> bool:
+        """Startsperre holen; True, wenn gehalten (dann später _release_start)."""
+        if self.start_lock is None:
+            return False
+        if self.start_lock.acquire(timeout=self.start_wait_s):
+            return True
+        log.warning("Startsperre nach %.0f s nicht frei – starte trotzdem", self.start_wait_s)
+        return False
+
+    def _release_start(self, held: bool) -> None:
+        if held and self.start_lock is not None:
+            self.start_lock.release()
 
     def __enter__(self) -> Collector:
-        self._pw = sync_playwright().start()
+        held = self._acquire_start()
         try:
-            self._browser = self._pw.chromium.launch(args=["--disable-dev-shm-usage"])
-        except Exception:
-            self._pw.stop()  # sonst blockiert der halb gestartete Playwright jeden weiteren Versuch
-            self._pw = None
-            raise
+            self._pw = sync_playwright().start()
+            try:
+                self._browser = self._pw.chromium.launch(args=["--disable-dev-shm-usage"])
+            except Exception:
+                self._pw.stop()  # sonst blockiert der halb gestartete Playwright jeden weiteren Versuch
+                self._pw = None
+                raise
+        finally:
+            self._release_start(held)
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self._drop_context()
         if self._browser:
             self._browser.close()
         if self._pw:
             self._pw.stop()
 
-    def _get_context(self) -> BrowserContext:
+    def _new_context(self) -> BrowserContext:
         assert self._browser is not None, "Collector nur mit 'with' benutzen"
-        if self._context is None:
-            self._context = self._browser.new_context(
-                locale="de-DE", timezone_id=self.cfg.timezone, service_workers="block"
-            )
-            if self.context_hook:
-                self.context_hook(self._context)
-            self._context.route("**/*", _block_ballast)  # zuletzt registriert = zuerst geprüft
-            self._consented = False
-        return self._context
-
-    def _drop_context(self) -> None:
-        """Browsersitzung verwerfen (nach Fehler/Absturz): die nächste Haltestelle beginnt frisch."""
-        if self._context is not None:
-            try:
-                self._context.close()
-            except Exception:
-                log.debug("Browsersitzung ließ sich nicht schließen", exc_info=True)
-        self._context = None
-        self._consented = False
+        context = self._browser.new_context(
+            locale="de-DE", timezone_id=self.cfg.timezone, service_workers="block"
+        )
+        if self.context_hook:
+            self.context_hook(context)
+        context.route("**/*", _block_ballast)  # zuletzt registriert = zuerst geprüft
+        return context
 
     def collect(self, stop: Stop) -> RunResult:
         started = time.monotonic()
@@ -407,7 +422,6 @@ class Collector:
                 result = self._attempt(stop, run_ts)
                 return replace(result, duration_s=time.monotonic() - started)
             except Exception as exc:
-                self._drop_context()
                 first_line = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
                 if "crash" in first_line.lower() and attempt < MAX_ATTEMPTS:
                     log.warning("%s (%s): Seite abgestürzt, neuer Versuch", stop.name, stop.id)
@@ -421,29 +435,32 @@ class Collector:
     def _attempt(self, stop: Stop, run_ts: datetime) -> RunResult:
         url = self.cfg.collector.board_url.format(stop_id=stop.id)
         timeout_ms = self.cfg.collector.page_timeout_s * 1000
-        context = self._get_context()
-        capture = _Capture()
-        page = context.new_page()
-        page.on("response", capture.on_response)
         steps = _Steps()
+        capture = _Capture()
+        starting = self._acquire_start()  # bis nach dem Cookie-Dialog; spätestens im finally wieder frei
         try:
+            context = self._new_context()
+        except BaseException:
+            self._release_start(starting)
+            raise
+        try:
+            page = context.new_page()
+            page.on("response", capture.on_response)
             try:
                 resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                 if resp is not None and resp.status >= 400:
                     raise RuntimeError(f"HTTP {resp.status} beim Laden der Seite")
                 steps.done("Laden")
                 cc = self.cfg.collector
-                if not self._consented:
-                    label, board_before = _handle_consent(page, capture, cc.consent_wait_s)
-                    self._consented = label is not None
-                    if label and not board_before and cc.direct_wait_s > 0:
-                        # Die Tafel aus der URL lädt teils erst nach gespeicherter Einwilligung -> neu laden
-                        page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
-                        if _click_consent(page):
-                            log.warning("Cookie-Dialog erschien nach dem Neuladen erneut")
-                elif _click_consent(page):  # Einwilligung schon erteilt; Dialog nur falls doch noch da
-                    log.warning("Cookie-Dialog erschien trotz Einwilligung erneut")
+                label, board_before = _handle_consent(page, capture, cc.consent_wait_s)
+                if label and not board_before and cc.direct_wait_s > 0:
+                    # Die Tafel aus der URL lädt teils erst nach gespeicherter Einwilligung -> neu laden
+                    page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+                    if _click_consent(page):
+                        log.warning("Cookie-Dialog erschien nach dem Neuladen erneut")
                 steps.done("Cookie")
+                self._release_start(starting)  # der nächste Strang darf starten
+                starting = False
                 search_error = None
                 board_wait = cc.page_timeout_s
                 direct = cc.direct_wait_s > 0 and _wait_for_board(
@@ -519,10 +536,11 @@ class Collector:
                 board_stop_ids=tuple(board_ids),
             )
         finally:
+            self._release_start(starting)
             try:
-                page.close()
+                context.close()
             except Exception:
-                log.debug("Seite ließ sich nicht schließen", exc_info=True)
+                log.debug("Browsersitzung ließ sich nicht schließen", exc_info=True)
 
     def _write_debug(self, stop: Stop, run_ts: datetime, page: Page, capture: _Capture, text: str) -> None:
         assert self.debug_dir is not None
