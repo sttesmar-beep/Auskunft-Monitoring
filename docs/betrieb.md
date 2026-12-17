@@ -31,7 +31,7 @@ sudo git checkout claude/blissful-sagan-3j99yd
 ```bash
 sudo tools/einrichten.sh
 ```
-Haltestellen am einfachsten im Dashboard unter „Haltestellen verwalten“ anlegen (nur Name). Optional in der
+Haltestellen am einfachsten im Dashboard auf der Seite „Haltestellen“ (Seitenleiste links) anlegen (nur Name). Optional in der
 Datei (wird ins Dashboard übernommen; Takt, Schwellen usw. nur hier):
 ```bash
 sudo nano /etc/rmv-monitor/monitor.toml
@@ -156,7 +156,7 @@ sudo rm /var/lib/rmv-monitor/waechter.json
 
 ## Teams einrichten
 Alarme, Server-Meldungen und Lagebericht gehen zusätzlich in einen Teams-Kanal (Mail bleibt). Welche
-Alarmarten nach Teams gehen, steht im Dashboard unter „Alarme & Benachrichtigung“ (Spalte „per Teams“;
+Alarmarten nach Teams gehen, steht im Dashboard auf der Seite „Alarme & Benachrichtigung“ (Spalte „per Teams“;
 überwachte Linien je Linie unter „Überwachte Linien“).
 Die OK-Meldung kommt immer genau dort, wo auch der Alarm ankam.
 

@@ -17,6 +17,14 @@ from tests.helpers import TZ, dep
 APP = str(Path(dashboard.__file__))
 
 
+def _app(page: str | None = None) -> AppTest:
+    """Dashboard öffnen, optional direkt auf einer Seite (wie Link …/rmv-monitor?seite=alarme)."""
+    at = AppTest.from_file(APP, default_timeout=60)
+    if page:
+        at.query_params["seite"] = page
+    return at.run()
+
+
 def _save(conn: sqlite3.Connection, stop_id: str, ts: datetime, rt: list[int | None]) -> None:
     deps = [
         dep(ts + timedelta(minutes=5 + i), stop_id=stop_id, trip=f"{stop_id}-{ts:%H%M}-{i}", rt_delay=r)
@@ -101,7 +109,7 @@ def test_dashboard_without_database_creates_it(cfg: Config) -> None:
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
     path = Path(os.environ["RMV_MONITOR_DB"])
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("haltestellen")
     at.text_input(key="new_stop_name").input("  Wiesbaden   Hauptbahnhof ")
     at.button(key="FormSubmitter:new_stop-Hinzufügen").click()
     at.run()
@@ -155,6 +163,7 @@ def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
     assert any("Messdaten bleiben erhalten" in m.value for m in at.success)
     with db.opened(path, readonly=True) as conn:
         assert stops.list_stops(conn) == []
+    at.sidebar.radio(key="page").set_value("Übersicht").run()  # Hinweis steht auf der Übersicht
     assert any("Keine aktive Haltestelle" in i.value for i in at.info)
 
 
@@ -166,7 +175,7 @@ def test_dashboard_alarm_settings(cfg: Config, monkeypatch: pytest.MonkeyPatch) 
     from rmv_monitor import mailer, settings
 
     path = Path(os.environ["RMV_MONITOR_DB"])
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     assert not at.exception, at.exception
     assert any("nicht eingerichtet" in w.value for w in at.warning)  # ohne SMTP: deutlicher Hinweis
     assert at.number_input(key="set_alerts.no_rt_all_minutes").value == 15
@@ -238,7 +247,7 @@ def test_dashboard_test_mail_error_is_shown(cfg: Config, monkeypatch: pytest.Mon
         raise OSError("535 Anmeldung abgelehnt")
 
     monkeypatch.setattr(mailer, "send_mail", boom)
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     at.button(key="test_mail").click()
     at.run()
     assert not at.exception, at.exception
@@ -272,7 +281,7 @@ def test_dashboard_probe_alarm(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("MAIL_TO", "team@example.de")
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mailer, "send_mail", lambda _m, s, b: sent.append((s, b)))
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     at.button(key="probe_alarm").click()
     at.run()
     assert not at.exception, at.exception
@@ -312,7 +321,7 @@ def test_dashboard_teams(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     from rmv_monitor import settings, teams
 
     path = Path(os.environ["RMV_MONITOR_DB"])
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     assert any("Teams nicht eingerichtet" in i.value for i in at.info)
     at.button(key="test_teams").click()
     at.run()
@@ -321,7 +330,7 @@ def test_dashboard_teams(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TEAMS_WEBHOOK_URL", TEAMS_URL)
     sent: list[tuple[str, str, str]] = []
     monkeypatch.setattr(teams, "send_teams", lambda u, s, b, **_k: sent.append((u, s, b)))
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     assert not at.exception, at.exception
     assert any("Teams ist eingerichtet" in i.value for i in at.info)
     assert all("sig=geheim" not in m.value for m in [*at.info, *at.markdown, *at.caption])  # Geheimnis
@@ -331,7 +340,7 @@ def test_dashboard_teams(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     at.run()
     with db.opened(path, readonly=True) as conn:
         assert "outage" in settings.stored(conn)["alerts.teams_kinds"]
-    at = AppTest.from_file(APP, default_timeout=60).run()  # neu geladen: Teams und Mail getrennt
+    at = _app("alarme")  # neu geladen: Teams und Mail getrennt
     assert at.checkbox(key="teams_outage").value and not at.checkbox(key="mail_outage").value
 
     at.button(key="test_teams").click()
@@ -360,7 +369,7 @@ def test_dashboard_teams_error_is_shown_without_url(cfg: Config, monkeypatch: py
         raise OSError("HTTP Error 400: Bad Request")
 
     monkeypatch.setattr(teams, "send_teams", boom)
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     at.button(key="test_teams").click()
     at.run()
     assert any("400" in e.value for e in at.error)
@@ -386,7 +395,7 @@ def test_dashboard_watched_lines(cfg: Config, conn: sqlite3.Connection) -> None:
             [dep(now, line="Bus 4", operator="VGO 'Ö'", trip="a"), dep(now, line="Bus 1", trip="b")],
         ),
     )
-    at = AppTest.from_file(APP, default_timeout=60).run()
+    at = _app("alarme")
     assert not at.exception, at.exception
     assert any("Keine Linie überwacht" in c.value for c in at.caption)
     assert at.checkbox(key="mail_outage_line").disabled  # Mail/Teams je Linie, nicht je Alarmart
@@ -416,3 +425,26 @@ def test_dashboard_watched_lines(cfg: Config, conn: sqlite3.Connection) -> None:
     at.run()
     assert "alerts.watched_lines" not in settings.stored(conn)
     assert any("Keine Linie überwacht" in c.value for c in at.caption)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_pages_in_sidebar(cfg: Config) -> None:
+    """Einstellungen auf eigenen Seiten (Auswahl in der Seitenleiste); Übersicht ohne Einstellungen."""
+    at = _app()
+    assert not at.exception, at.exception
+    nav = at.sidebar.radio(key="page")
+    assert nav.options == ["Übersicht", "Haltestellen", "Alarme & Benachrichtigung"]
+    assert nav.value == "Übersicht"
+    assert not at.expander and not any(b.key in ("test_mail", "delete_stop") for b in at.button)
+    assert any(d.label == "Zeitraum (Sollzeit)" for d in at.sidebar.date_input)  # Filter nur hier
+
+    nav.set_value("Alarme & Benachrichtigung").run()
+    assert not at.exception, at.exception
+    assert at.query_params["seite"] == ["alarme"] or at.query_params["seite"] == "alarme"
+    assert at.button(key="test_mail") and not at.sidebar.date_input
+
+    at.sidebar.radio(key="page").set_value("Haltestellen").run()
+    assert at.text_input(key="new_stop_name") and not any(b.key == "test_mail" for b in at.button)
+
+    unknown = _app("gibt-es-nicht")  # unbekannte Seite: Übersicht statt Fehler
+    assert not unknown.exception and unknown.sidebar.radio(key="page").value == "Übersicht"

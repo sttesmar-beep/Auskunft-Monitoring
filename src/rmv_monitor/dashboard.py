@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, time, timedelta, tzinfo
+from pathlib import Path
 from typing import Any
 
 import altair as alt
@@ -73,13 +74,13 @@ def stop_lights(
 def _flash(kind: str, text: str) -> None:
     """Meldung über den nächsten Seitenaufbau hinweg merken (st.rerun löscht sonst alles)."""
     st.session_state["stop_msg"] = (kind, text)
-    st.session_state["stops_open"] = True  # Bereich bleibt danach offen (sonst klappt er beim Haken zu)
 
 
 def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
     """Haltestellen hinzufügen (nur Name), aktivieren/deaktivieren, löschen (Messdaten bleiben)."""
     msg = st.session_state.pop("stop_msg", None)
-    with st.expander("Haltestellen verwalten", expanded=st.session_state.get("stops_open", False)):
+    st.subheader("Haltestellen verwalten")
+    with st.container():
         if msg:
             {"success": st.success, "error": st.error}[msg[0]](msg[1])
         with st.form("new_stop", clear_on_submit=True):
@@ -167,7 +168,6 @@ _WIDGET_PREFIXES = ("set_", "on_", "mail_", "teams_", "watch_")
 
 def _settings_flash(kind: str, text: str) -> None:
     st.session_state[SETTINGS_MSG] = (kind, text)
-    st.session_state["settings_open"] = True
 
 
 def _forget_form_values() -> None:
@@ -204,7 +204,8 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
     msg = st.session_state.pop(SETTINGS_MSG, None)
     eff = settings.apply(conn, file_cfg)
     mail = settings.mail_config(conn, config.mail_config())
-    with st.expander("Alarme & Benachrichtigung", expanded=st.session_state.get("settings_open", False)):
+    st.subheader("Alarme & Benachrichtigung")
+    with st.container():
         if msg:
             {"success": st.success, "error": st.error}[msg[0]](msg[1])
         if not (mail.host and mail.sender):
@@ -490,9 +491,26 @@ def alarm_history(rows: list[sqlite3.Row], tz: tzinfo, now: datetime) -> list[di
     return out
 
 
+PAGES = {"uebersicht": "Übersicht", "haltestellen": "Haltestellen", "alarme": "Alarme & Benachrichtigung"}
+
+
+def _page() -> str:
+    """Seitenwahl in der Seitenleiste; Adresse …?seite=alarme öffnet direkt die Seite (Lesezeichen)."""
+    slugs = list(PAGES)
+    if "page" not in st.session_state:
+        wanted = st.query_params.get("seite", "")
+        st.session_state["page"] = PAGES.get(wanted, PAGES["uebersicht"])
+    label = st.sidebar.radio("Ansicht", list(PAGES.values()), key="page")
+    slug = slugs[list(PAGES.values()).index(label)]
+    if st.query_params.get("seite") != slug:
+        st.query_params["seite"] = slug
+    return slug
+
+
 def main() -> None:
     st.set_page_config(page_title="RMV Echtzeit-Monitoring", layout="wide")
     st.title("RMV Echtzeit-Monitoring")
+    page = _page()
     try:
         cfg = config.load_config()
     except config.ConfigError as exc:
@@ -502,10 +520,25 @@ def main() -> None:
     tz = cfg.tz
     file_cfg = cfg
     with db.opened(path) as conn:  # legt die Datenbank an, falls der Collector noch nie lief
-        manage_stops(conn, datetime.now(tz))
-        alarm_settings(conn, file_cfg, datetime.now(tz))
+        stops.effective(conn, file_cfg)  # Haltestellen aus monitor.toml übernehmen (jede Seite)
+        if page == "haltestellen":
+            manage_stops(conn, datetime.now(tz))
+            lights = stop_lights(conn, stops.list_stops(conn), tz, datetime.now(tz))
+            if lights:
+                st.markdown("**Status je Haltestelle (letzte Messung)**")
+                st.dataframe(lights, hide_index=True, use_container_width=True)
+            return
+        if page == "alarme":
+            alarm_settings(conn, file_cfg, datetime.now(tz))
+            return
         cfg, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
         entries = stops.list_stops(conn)
+    overview(cfg, path, entries)
+
+
+def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> None:
+    """Auswertung: Ampel, Kennzahlen, Alarme, Verlauf; Filter in der Seitenleiste."""
+    tz = cfg.tz
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
 
     today = datetime.now(tz).date()
@@ -543,7 +576,7 @@ def main() -> None:
     if lights:
         st.dataframe(lights, hide_index=True, use_container_width=True)
     else:
-        st.info("Keine aktive Haltestelle – unter „Haltestellen verwalten“ eine hinzufügen.")
+        st.info("Keine aktive Haltestelle – auf der Seite „Haltestellen“ (links) eine hinzufügen.")
     if len(lights) == 1:
         st.warning(report.coverage_warning(1))
     st.caption(

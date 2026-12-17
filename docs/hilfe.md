@@ -61,7 +61,7 @@ Zeitraum und abgefragte Haltestellen links wählen. Tabellen sind nach Quote sor
 „Messungen 24 h“ zeigt, ob der Abruf funktioniert (Quelle `net` = HAFAS-Daten, `dom` = Textauswertung).
 
 ## Haltestellen verwalten
-Im Dashboard unter **„Haltestellen verwalten“**:
+Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen (direkt: `…/rmv-monitor?seite=haltestellen`):
 - **Hinzufügen:** nur den Namen eintragen, **genau** wie er in der RMV-Auskunft als Vorschlag erscheint
   (z. B. „Wiesbaden Hauptbahnhof“). Bei der nächsten Messung (spätestens nach einem Takt) sucht der Collector den
   Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“;
@@ -80,7 +80,7 @@ Im Dashboard unter **„Haltestellen verwalten“**:
   Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
 ## Alarme & Benachrichtigung einstellen
-Im Dashboard unter **„Alarme & Benachrichtigung“**:
+Im Dashboard links in der Seitenleiste die Seite **„Alarme & Benachrichtigung“** wählen (direkt: `…/rmv-monitor?seite=alarme`):
 - je Alarmart **aktiv** und **per Mail** an- oder abschalten,
 - Schwellen (z. B. „Keine Echtzeit an allen Haltestellen: nach 15 Minuten“), Erinnerung nach Stunden,
 - **Mail-Empfänger** (mit Komma getrennt; leer = `MAIL_TO` aus `monitor.env`),
