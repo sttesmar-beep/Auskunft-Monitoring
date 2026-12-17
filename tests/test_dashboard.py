@@ -365,3 +365,54 @@ def test_dashboard_teams_error_is_shown_without_url(cfg: Config, monkeypatch: py
     at.run()
     assert any("400" in e.value for e in at.error)
     assert all("sig=geheim" not in e.value for e in at.error)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_dashboard_watched_lines(cfg: Config, conn: sqlite3.Connection) -> None:
+    """Überwachte Linien: Auswahl aus gemessenen Linien, eigene Werte je Linie, entfernen."""
+    from datetime import time
+
+    from rmv_monitor import settings
+    from rmv_monitor.config import WatchedLine
+
+    now = datetime.now(TZ)
+    db.save_run(
+        conn,
+        RunResult(
+            "1",
+            now - timedelta(hours=1),
+            True,
+            "net",
+            [dep(now, line="Bus 4", operator="VGO 'Ö'", trip="a"), dep(now, line="Bus 1", trip="b")],
+        ),
+    )
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert any("Keine Linie überwacht" in c.value for c in at.caption)
+    assert at.checkbox(key="mail_outage_line").disabled  # Mail/Teams je Linie, nicht je Alarmart
+    assert at.selectbox(key="watch_line").options == ["Bus 1 · SWG", "Bus 4 · VGO 'Ö'"]
+
+    at.selectbox(key="watch_line").set_value("Bus 4 · VGO 'Ö'")
+    at.number_input(key="watch_window").set_value(45)
+    at.checkbox(key="watch_teams").uncheck()
+    at.checkbox(key="watch_allday").uncheck()
+    at.time_input(key="watch_from").set_value(time(5, 0))
+    at.time_input(key="watch_to").set_value(time(22, 0))
+    at.button(key="FormSubmitter:watch_form-Linie überwachen").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert settings.stored(conn)["alerts.watched_lines"] == (
+        WatchedLine("Bus 4 · VGO 'Ö'", 45, 2, True, False, time(5, 0), time(22, 0)),
+    )
+    assert any("Bus 4 · VGO 'Ö' (45 min, 2 Fahrten, nur Mail, 05:00–22:00)" in m.value for m in at.markdown)
+
+    at.selectbox(key="watch_line").set_value("Bus 4 · VGO 'Ö'")  # gleiche Linie: Werte ersetzen
+    at.number_input(key="watch_trips").set_value(5)
+    at.button(key="FormSubmitter:watch_form-Linie überwachen").click()
+    at.run()
+    assert [w.min_trips for w in settings.stored(conn)["alerts.watched_lines"]] == [5]
+
+    at.button(key="unwatch_0").click()
+    at.run()
+    assert "alerts.watched_lines" not in settings.stored(conn)
+    assert any("Keine Linie überwacht" in c.value for c in at.caption)

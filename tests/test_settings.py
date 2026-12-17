@@ -26,8 +26,8 @@ def test_every_setting_matches_config_field() -> None:
     keys = [s.key for s in settings.SETTINGS]
     assert len(keys) == len(set(keys))
     assert set(keys) - known == {"mail.recipients"}
-    # bewusst nicht im Dashboard: Pause zwischen Haltestellen (technisch)
-    assert known - set(keys) == {"schedule.pause_between_stops_s"}
+    # bewusst nicht im Dashboard: Pause zwischen Haltestellen (technisch), alte Ausfallregel (ohne Wirkung)
+    assert known - set(keys) == {"schedule.pause_between_stops_s", "alerts.outage_consecutive_runs"}
 
 
 @pytest.mark.parametrize(

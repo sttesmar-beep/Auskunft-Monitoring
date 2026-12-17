@@ -162,7 +162,7 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
 
 
 SETTINGS_MSG = "settings_msg"
-_WIDGET_PREFIXES = ("set_", "on_", "mail_", "teams_")
+_WIDGET_PREFIXES = ("set_", "on_", "mail_", "teams_", "watch_")
 
 
 def _settings_flash(kind: str, text: str) -> None:
@@ -232,8 +232,22 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
                 c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
                 c1.write(alerts.KIND_LABELS[kind])
                 c2.checkbox("aktiv", value=kind not in eff.alerts.off_kinds, key=f"on_{kind}")
-                c3.checkbox("per Mail", value=kind in eff.alerts.mail_kinds, key=f"mail_{kind}")
-                c4.checkbox("per Teams", value=kind in eff.alerts.teams_kinds, key=f"teams_{kind}")
+                per_line = kind == "outage_line"  # Mail/Teams stellt man je Linie ein (unten)
+                hint = "je Linie unter „Überwachte Linien“" if per_line else None
+                c3.checkbox(
+                    "per Mail",
+                    value=kind in eff.alerts.mail_kinds and not per_line,
+                    key=f"mail_{kind}",
+                    disabled=per_line,
+                    help=hint,
+                )
+                c4.checkbox(
+                    "per Teams",
+                    value=kind in eff.alerts.teams_kinds and not per_line,
+                    key=f"teams_{kind}",
+                    disabled=per_line,
+                    help=hint,
+                )
             st.markdown("**Schwellen**")
             numeric = [
                 s for s in settings.SETTINGS if s.key.startswith("alerts.") and s.kind in ("int", "pct")
@@ -367,6 +381,8 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
             _settings_flash("success", f"{n} Einstellungen zurückgesetzt – es gilt monitor.toml.")
             st.rerun()
 
+        watched_lines(conn, eff, now)
+
         st.markdown("**Änderungsprotokoll**")
         history = settings.history(conn)
         if history:
@@ -385,6 +401,73 @@ def alarm_settings(conn: sqlite3.Connection, file_cfg: config.Config, now: datet
             )
         else:
             st.caption("Noch keine Änderungen – es gilt monitor.toml.")
+
+
+WATCH_KEY = "alerts.watched_lines"
+
+
+def _save_watch(conn: sqlite3.Connection, lines: list[config.WatchedLine], now: datetime, text: str) -> None:
+    try:
+        if lines:
+            settings.set_value(conn, WATCH_KEY, lines, now)
+        else:
+            settings.reset(conn, WATCH_KEY, now)
+    except settings.SettingError as exc:
+        _settings_flash("error", f"Nicht gespeichert: {exc}")
+    else:
+        _settings_flash("success", text)
+        _forget_form_values()
+
+
+def watched_lines(conn: sqlite3.Connection, eff: config.Config, now: datetime) -> None:
+    """Linien-Alarme nur für ausdrücklich überwachte Linien, je Linie eigene Werte."""
+    st.markdown("**Überwachte Linien**")
+    st.caption(
+        "Alarm „Ausfall Echtzeit Linie“ gibt es nur für diese Linien: wenn die Linie an allen Haltestellen "
+        "so lange keine Prognose hatte, bei mindestens so vielen Fahrten. Mail/Teams je Linie."
+    )
+    current = list(eff.alerts.watched_lines)
+    if not current:
+        st.caption("Keine Linie überwacht.")
+    for i, w in enumerate(current):
+        c1, c2 = st.columns([5, 1])
+        c1.markdown(settings.describe_line(w))
+        if c2.button("Entfernen", key=f"unwatch_{i}"):
+            rest = [x for x in current if x.line != w.line]
+            _save_watch(conn, rest, now, f"Linie {w.line} wird nicht mehr überwacht.")
+            st.rerun()
+    known = metrics.known_lines(conn, now - timedelta(days=7))
+    options = sorted(set(known) | {w.line for w in current})
+    if not options:
+        st.caption("Noch keine Linien gemessen – Auswahl erscheint nach den ersten Messungen.")
+        return
+    with st.form("watch_form"):
+        st.markdown("Linie überwachen (gleiche Linie erneut: Werte ersetzen)")
+        line = st.selectbox("Linie", options, key="watch_line")
+        c1, c2 = st.columns(2)
+        window = c1.number_input("Minuten ohne Prognose", 10, 1440, 30, step=5, key="watch_window")
+        trips = c2.number_input("mindestens Fahrten", 1, 1000, 2, step=1, key="watch_trips")
+        c1, c2, c3 = st.columns(3)
+        mail = c1.checkbox("per Mail", value=True, key="watch_mail")
+        team = c2.checkbox("per Teams", value=True, key="watch_teams")
+        allday = c3.checkbox("ganztags", value=True, key="watch_allday")
+        c1, c2 = st.columns(2)
+        start = c1.time_input("überwachen von", time(5, 0), step=900, key="watch_from")
+        end = c2.time_input("bis", time(22, 0), step=900, key="watch_to")
+        st.caption("Ohne „ganztags“ entstehen neue Alarme nur in dieser Zeit (über Mitternacht möglich).")
+        if st.form_submit_button("Linie überwachen") and line:
+            new = config.WatchedLine(
+                line=line,
+                window_min=int(window),
+                min_trips=int(trips),
+                mail=bool(mail),
+                teams=bool(team),
+                active_from=None if allday else start,
+                active_to=None if allday else end,
+            )
+            lines = [x for x in current if x.line != line] + [new]
+            _save_watch(conn, lines, now, f"Linie {line} wird überwacht.")
+            st.rerun()
 
 
 def alarm_history(rows: list[sqlite3.Row], tz: tzinfo, now: datetime) -> list[dict[str, Any]]:

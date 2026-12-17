@@ -26,7 +26,8 @@ KIND_LABELS = {
     "collector": "Erfassung gestört",
     "no_rt_stop": "Keine Echtzeit an Haltestelle",
     "no_rt_all": "Keine Echtzeit an allen Haltestellen",
-    "outage": "Ausfall Echtzeit",
+    "outage": "Ausfall Echtzeit Betreiber",
+    "outage_line": "Ausfall Echtzeit Linie",
     "low_quote": "Quote niedrig",
     "never_rt": "Nie Echtzeit (Anbindung fehlt?)",
     "always_on_time": "Prognose immer = Soll",
@@ -39,6 +40,8 @@ OK_TEXTS = {
     "no_rt_stop": "Echtzeit wieder da",
     "no_rt_all": "Echtzeit wieder da",
     "collector": "Erfassung läuft wieder",
+    "outage": "Echtzeit wieder da",
+    "outage_line": "Echtzeit wieder da",
     "implausible": "Erfassung wieder plausibel",
     "slow_cycle": "Messrunde wieder im Takt",
 }
@@ -57,6 +60,11 @@ class Finding:
     since: datetime | None = field(default=None, compare=False)  # Beginn (aus dem Alarmzustand)
     until: datetime | None = field(default=None, compare=False)  # Ende (nur bei behobenen Alarmen)
     channels: tuple[str, ...] = field(default=(), compare=False)  # behoben: wohin der Alarm ging
+    # Nur diese Kanäle (überwachte Linie: Mail/Teams je Linie); None = nach Alarmart (mail_kinds/teams_kinds)
+    only_channels: tuple[str, ...] | None = field(default=None, compare=False)
+
+    def wanted(self, channel: str, kinds: tuple[str, ...]) -> bool:
+        return channel in self.only_channels if self.only_channels is not None else self.kind in kinds
 
 
 def _pct(q: float | None) -> str:
@@ -208,34 +216,7 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
 
     findings += _quality(conn, cfg, now)
 
-    # Plötzlicher Ausfall: sonst ≥ X % Quote, in den letzten N Messungen 0 %
-    since = now - timedelta(days=a.outage_baseline_days)
-    for dim in ("operator", "line"):
-        for key, meas in metrics.run_measurements(conn, since, h, dim).items():
-            last_n = meas[-a.outage_consecutive_runs :]
-            if len(last_n) < a.outage_consecutive_runs or any(m.with_rt for m in last_n):
-                continue
-            base_states = metrics.trip_states(conn, since, last_n[0].run_ts, h)
-            base = {r.key: r for r in metrics.quote_by(base_states, dim)}.get(key)
-            if (
-                base is None
-                or base.eligible < a.outage_baseline_min_trips
-                or (base.quote or 0) < a.outage_baseline_quote
-            ):
-                continue
-            label = "Betreiber" if dim == "operator" else "Linie"
-            findings.append(
-                Finding(
-                    key=f"outage:{dim}:{key}",
-                    kind="outage",
-                    subject=f"{label} {key}",
-                    detail=(
-                        f"{len(last_n)} Messungen in Folge ohne Prognose "
-                        f"(seit {last_n[0].run_ts.astimezone(cfg.tz):%d.%m. %H:%M}); "
-                        f"vorher {_pct(base.quote)} bei {base.eligible} Fahrten"
-                    ),
-                )
-            )
+    findings += _outage(conn, cfg, now)
 
     # Gesamtquote niedrig
     recent = metrics.trip_states(conn, now - timedelta(minutes=a.low_quote_window_min), now, h)
@@ -292,6 +273,102 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
                     )
                 )
     return findings
+
+
+def _haltestellen(n: int) -> str:
+    return f"{n} Haltestelle" if n == 1 else f"{n} Haltestellen"
+
+
+def _still_out(s: metrics.RtStreak | None, since: datetime) -> bool:
+    """Laufender Alarm bleibt, bis wieder eine Prognose kam – fehlende Messungen beenden ihn nicht."""
+    return s is None or s.last_rt is None or s.last_rt < since
+
+
+def _new_out(s: metrics.RtStreak | None, now: datetime, minutes: int, min_trips: int) -> bool:
+    """Seit mindestens `minutes` keine Prognose (über alle Haltestellen), aktuelle Daten, genug Fahrten."""
+    limit = now - timedelta(minutes=minutes)
+    return bool(s and s.first and s.first <= limit and s.last_obs >= limit and s.trips >= min_trips)
+
+
+def _outage(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Finding]:
+    """Ausfall Echtzeit: Betreiber an allen Haltestellen ohne Prognose; Linien nur, wenn überwacht."""
+    a = cfg.alerts
+    h = cfg.metrics.horizon_min
+    active = {
+        r["key"]: r
+        for r in conn.execute(
+            "SELECT key, subject, detail, first_ts FROM alerts WHERE resolved_ts IS NULL "
+            "AND kind IN ('outage', 'outage_line') ORDER BY key"
+        )
+    }
+    since = now - timedelta(days=1)
+    out: list[Finding] = []
+
+    def detail(s: metrics.RtStreak | None, key: str, extra: str = "") -> str:
+        if s is None or s.first is None:
+            return str(active[key]["detail"]) if key in active else ""
+        return (
+            f"seit {s.first.astimezone(cfg.tz):%d.%m. %H:%M} keine Prognose: {s.trips} Fahrten an "
+            f"{_haltestellen(s.stops)}{extra}"
+        )
+
+    ops = metrics.rt_streaks(conn, since, now, h, "operator")
+    names = sorted(set(ops) | {k.split(":", 2)[2] for k in active if k.startswith("outage:operator:")})
+    for name in names:
+        key, s = f"outage:operator:{name}", ops.get(name)
+        if key in active:
+            if _still_out(s, from_db_ts(active[key]["first_ts"])):
+                out.append(Finding(key, "outage", f"Betreiber {name}", detail(s, key)))
+            continue
+        if not _new_out(s, now, a.outage_window_min, a.outage_min_trips) or s is None or s.first is None:
+            continue
+        base_states = metrics.trip_states(conn, now - timedelta(days=a.outage_baseline_days), s.first, h)
+        base = {r.key: r for r in metrics.quote_by(base_states, "operator")}.get(name)
+        if (
+            base is None
+            or base.eligible < a.outage_baseline_min_trips
+            or (base.quote or 0) < a.outage_baseline_quote
+        ):
+            continue
+        out.append(
+            Finding(
+                key,
+                "outage",
+                f"Betreiber {name}",
+                detail(s, key, f"; vorher {_pct(base.quote)} bei {base.eligible} Fahrten"),
+            )
+        )
+
+    if not a.watched_lines:
+        return out
+    lines = metrics.rt_streaks(conn, since, now, h, "line")
+    local = now.astimezone(cfg.tz).time()
+    for w in a.watched_lines:
+        key, s = f"outage_line:{w.line}", lines.get(w.line)
+        extra = f" (überwacht: ab {w.window_min} min und {w.min_trips} Fahrten)"
+        if key in active:
+            on = _still_out(s, from_db_ts(active[key]["first_ts"]))
+        else:
+            on = w.active_at(local) and _new_out(s, now, w.window_min, w.min_trips)
+        if on:
+            out.append(
+                Finding(
+                    key, "outage_line", f"Linie {w.line}", detail(s, key, extra), only_channels=w.channels
+                )
+            )
+    return out
+
+
+def end_unwatched(conn: sqlite3.Connection, cfg: Config, now: datetime) -> int:
+    """Linien-Alarme still beenden: frühere (vor den überwachten Linien) und nicht mehr überwachte."""
+    watched = {w.line for w in cfg.alerts.watched_lines}
+    keys = [r["key"] for r in active_alerts(conn)]
+    with conn:
+        n = end_silently(
+            conn, [k for k in keys if k.startswith("outage:line:")], now, "Linie nicht überwacht"
+        )
+        gone = [k for k in keys if k.startswith("outage_line:") and k.split(":", 1)[1] not in watched]
+        return n + end_silently(conn, gone, now, "Linie nicht mehr überwacht")
 
 
 def _minutes_apart(a: datetime, b: datetime) -> float:
@@ -390,8 +467,8 @@ class Notification:
         """Nur diese Alarmarten (für den Mailversand). Behobene immer: sie wurden gemailt (last_sent_ts),
         also gehört die OK-Meldung dazu – auch wenn die Art inzwischen nicht mehr per Mail gehen soll."""
         return Notification(
-            new=[f for f in self.new if f.kind in kinds],
-            reminders=[f for f in self.reminders if f.kind in kinds],
+            new=[f for f in self.new if f.wanted("mail", kinds)],
+            reminders=[f for f in self.reminders if f.wanted("mail", kinds)],
             resolved=list(self.resolved),
         )
 
@@ -399,8 +476,8 @@ class Notification:
         """Was ein Kanal bekommt: neue Alarme/Erinnerungen seiner Alarmarten, OK-Meldungen nur für Alarme,
         die über diesen Kanal gemeldet wurden."""
         return Notification(
-            new=[f for f in self.new if f.kind in kinds],
-            reminders=[f for f in self.reminders if f.kind in kinds],
+            new=[f for f in self.new if f.wanted(channel, kinds)],
+            reminders=[f for f in self.reminders if f.wanted(channel, kinds)],
             resolved=[f for f in self.resolved if channel in f.channels],
         )
 
@@ -586,6 +663,7 @@ def run_alerts(
     Fällt ein Kanal aus, gilt der Alarm als gemeldet, wenn ihn ein anderer Kanal zugestellt hat (Fehler im
     Protokoll); scheitern alle, wird beim nächsten Lauf erneut gesendet. Liefert, was zu melden war.
     """
+    end_unwatched(conn, cfg, now)
     findings = evaluate(conn, cfg, now)
     note = update_state(conn, findings, now, cfg.alerts.reminder_hours)
     channels = [

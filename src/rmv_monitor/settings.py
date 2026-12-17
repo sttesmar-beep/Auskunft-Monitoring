@@ -38,7 +38,7 @@ class SettingError(ValueError):
 class Setting:
     key: str
     label: str
-    kind: str  # int, pct, time, weekdays, kinds, emails
+    kind: str  # int, pct, time, weekdays, kinds, emails, lines
     lo: int = 0
     hi: int = 0
 
@@ -60,11 +60,24 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     Setting("alerts.collector_failed_runs", "Erfassung gestört: nach Messungen in Folge", "int", 1, 100),
     Setting(
-        "alerts.outage_consecutive_runs", "Ausfall Echtzeit: Messungen in Folge ohne Prognose", "int", 1, 100
+        "alerts.outage_window_min",
+        "Ausfall Betreiber: Minuten ohne Prognose an allen Haltestellen",
+        "int",
+        10,
+        1440,
     ),
-    Setting("alerts.outage_baseline_quote", "Ausfall Echtzeit: sonst mindestens diese Quote", "pct"),
-    Setting("alerts.outage_baseline_days", "Ausfall Echtzeit: Vergleichszeitraum in Tagen", "int", 1, 60),
-    Setting("alerts.outage_baseline_min_trips", "Ausfall Echtzeit: mindestens Fahrten", "int", 1, 100_000),
+    Setting(
+        "alerts.outage_min_trips", "Ausfall Betreiber: mindestens Fahrten in dieser Zeit", "int", 1, 1000
+    ),
+    Setting("alerts.outage_baseline_quote", "Ausfall Betreiber: sonst mindestens diese Quote", "pct"),
+    Setting("alerts.outage_baseline_days", "Ausfall Betreiber: Vergleichszeitraum in Tagen", "int", 1, 60),
+    Setting(
+        "alerts.outage_baseline_min_trips",
+        "Ausfall Betreiber: Vergleich mindestens Fahrten",
+        "int",
+        1,
+        100_000,
+    ),
     Setting("alerts.low_quote_threshold", "Quote niedrig: Schwelle (0 = aus)", "pct"),
     Setting("alerts.low_quote_window_min", "Quote niedrig: Zeitfenster in Minuten", "int", 10, 1440),
     Setting("alerts.low_quote_min_trips", "Quote niedrig: mindestens Fahrten", "int", 1, 100_000),
@@ -83,9 +96,12 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("alerts.off_kinds", "Abgeschaltete Alarmarten", "kinds"),
     Setting("alerts.mail_kinds", "Alarmarten per Mail", "kinds"),
     Setting("alerts.teams_kinds", "Alarmarten per Teams", "kinds"),
+    Setting("alerts.watched_lines", "Überwachte Linien", "lines"),
     Setting("mail.recipients", "Mail-Empfänger", "emails"),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
+# Früher einstellbar, heute ohne Wirkung: gespeicherte Werte still übergehen (kein Fehler, keine Warnung)
+RETIRED = frozenset({"alerts.outage_consecutive_runs"})
 
 
 def _spec(key: str) -> Setting:
@@ -145,10 +161,36 @@ def parse_value(key: str, value: Any) -> Any:
         if not isinstance(value, list | tuple) or any(k not in config.ALERT_KINDS for k in value):
             raise SettingError(f"{s.label}: unbekannte Alarmart.")
         return tuple(k for k in config.ALERT_KINDS if k in value)
+    if s.kind == "lines":
+        try:
+            return config.watched_lines(value)
+        except ConfigError as exc:
+            raise SettingError(str(exc)) from None
     return _parse_emails(s, value)
 
 
+def _line_dict(w: config.WatchedLine) -> dict[str, Any]:
+    d: dict[str, Any] = {f: getattr(w, f) for f in config.WATCH_FIELDS}
+    for f in ("active_from", "active_to"):
+        d[f] = d[f].strftime("%H:%M") if d[f] else None
+    return d
+
+
+def describe_line(w: config.WatchedLine) -> str:
+    via = {(True, True): "Mail und Teams", (True, False): "nur Mail", (False, True): "nur Teams"}.get(
+        (w.mail, w.teams), "nur Dashboard"
+    )
+    when = (
+        f"{w.active_from:%H:%M}–{w.active_to:%H:%M}"
+        if w.active_from and w.active_to and w.active_from != w.active_to
+        else "ganztags"
+    )
+    return f"{w.line} ({w.window_min} min, {w.min_trips} Fahrten, {via}, {when})"
+
+
 def _encode(value: Any) -> str:
+    if isinstance(value, tuple) and value and isinstance(value[0], config.WatchedLine):
+        return json.dumps([_line_dict(w) for w in value], ensure_ascii=False)
     if isinstance(value, time):
         return json.dumps(value.strftime("%H:%M"))
     if isinstance(value, tuple):
@@ -173,6 +215,8 @@ def describe(key: str, value: Any) -> str:
         return ", ".join(KIND_LABELS.get(k, k) for k in value) or "–"
     if s.kind == "emails":
         return ", ".join(value) or "–"
+    if s.kind == "lines":
+        return "; ".join(describe_line(w) for w in value) or "keine"
     return str(value)
 
 
@@ -189,6 +233,8 @@ def stored(conn: sqlite3.Connection) -> dict[str, Any]:
         return {}
     out: dict[str, Any] = {}
     for row in conn.execute("SELECT key, value FROM settings ORDER BY key"):
+        if row["key"] in RETIRED:
+            continue
         try:
             out[row["key"]] = parse_value(row["key"], json.loads(row["value"]))
         except (ValueError, TypeError) as exc:  # json.JSONDecodeError ist ein ValueError

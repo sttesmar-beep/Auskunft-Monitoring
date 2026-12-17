@@ -31,10 +31,12 @@ pause_between_stops_s = 5    # Pause zwischen zwei Haltestellen (schont rmv.de)
 horizon_min = 30             # nur Abfahrten in den nächsten N Minuten zählen
 
 [alerts]
-outage_baseline_quote = 0.80     # „Ausfall“: Linie/Betreiber hat sonst mindestens diese Quote …
+outage_window_min = 30           # „Ausfall Betreiber“: an allen Haltestellen seit N min keine Prognose …
+outage_min_trips = 3             # … bei mindestens so vielen Fahrten in dieser Zeit …
+outage_baseline_quote = 0.80     # … und der Betreiber hat sonst mindestens diese Quote …
 outage_baseline_days = 7         # … im Zeitraum von N Tagen …
-outage_baseline_min_trips = 10   # … bei mindestens so vielen Fahrten …
-outage_consecutive_runs = 3      # … und hat in N Messungen in Folge keine Prognose
+outage_baseline_min_trips = 10   # … bei mindestens so vielen Fahrten
+# (outage_consecutive_runs aus älteren Dateien ist erlaubt, aber ohne Wirkung)
 low_quote_threshold = 0          # „Quote niedrig“: Gesamtquote unter dieser Schwelle (0 = aus, z. B. 0.6) …
 low_quote_window_min = 60        # … in den letzten N Minuten …
 low_quote_min_trips = 20         # … bei mindestens so vielen Fahrten
@@ -50,8 +52,8 @@ implausible_runs = 3             # „Erfassung unplausibel“: N Messungen in F
 implausible_min_share = 0.3      # … mit weniger als diesem Anteil der üblichen Abfahrten (0 Messungen = aus)
 slow_cycle_share = 0.8           # „Messrunde zu lang“: Runde dauert mehr als diesen Anteil des Takts (0 = aus)
 reminder_hours = 24              # aktive Alarme nach N Stunden erneut melden
-# Alarmarten: collector, no_rt_stop, no_rt_all, outage, low_quote, never_rt, always_on_time,
-#             implausible, slow_cycle
+# Alarmarten: collector, no_rt_stop, no_rt_all, outage, outage_line, low_quote, never_rt, always_on_time,
+#             implausible, slow_cycle  (outage_line: Mail/Teams je überwachter Linie, nicht über die Listen)
 off_kinds = []                   # abgeschaltete Alarmarten
 # nur diese per Mail, die übrigen nur im Dashboard
 mail_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle"]
@@ -59,6 +61,17 @@ mail_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle
 teams_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle"]
 # Alles unter [alerts] und [schedule] lässt sich auch im Dashboard ändern („Alarme & Benachrichtigung“);
 # dort gespeicherte Werte gehen dieser Datei vor.
+
+# Überwachte Linien: Alarm „Ausfall Echtzeit Linie“ gibt es nur für diese (sonst keine Linien-Alarme).
+# Linie genau wie in der Auswertung („Linie · Betreiber“). Am einfachsten im Dashboard auswählen.
+# [[alerts.watched_lines]]
+# line = "Bus 4 · Magistrat der Stadt Bad Homburg v.d.H."
+# window_min = 30          # so lange an allen Haltestellen keine Prognose …
+# min_trips = 2            # … bei mindestens so vielen Fahrten
+# mail = true              # Meldung per Mail / Teams (je Linie)
+# teams = true
+# active_from = "05:00"    # nur in dieser Zeit neue Alarme (beides weglassen = ganztags)
+# active_to = "22:00"
 
 [collector]
 board_url = "https://www.rmv.de/auskunft/rmv/app/#!P|SQ!H|{stop_id}"

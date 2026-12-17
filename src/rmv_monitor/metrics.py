@@ -147,44 +147,67 @@ def timeseries(
 
 
 @dataclass(frozen=True)
-class RunMeasurement:
-    run_id: int
-    run_ts: datetime
-    eligible: int
-    with_rt: int
+class RtStreak:
+    """Messungen einer Linie/eines Betreibers über **alle** Haltestellen seit der letzten Prognose."""
+
+    last_rt: datetime | None  # letzte Beobachtung mit Prognose (None = keine im Zeitraum)
+    first: datetime | None  # erste Beobachtung ohne Prognose danach (None = seitdem nichts beobachtet)
+    last_obs: datetime  # letzte Beobachtung überhaupt
+    trips: int  # verschiedene Fahrten ohne Prognose seit last_rt
+    stops: int  # an so vielen abgefragten Haltestellen
 
 
-def run_measurements(
-    conn: sqlite3.Connection, since: datetime, horizon_min: int, dimension: str
-) -> dict[str, list[RunMeasurement]]:
-    """Je Linie/Betreiber die einzelnen Messungen (ohne Fahrt-Zusammenfassung), älteste zuerst.
+def rt_streaks(
+    conn: sqlite3.Connection, since: datetime, until: datetime, horizon_min: int, dimension: str
+) -> dict[str, RtStreak]:
+    """Je Linie ('line') oder Betreiber ('operator'): seit wann keine Prognose, über alle Haltestellen.
 
-    Grundlage für den Alarm „plötzlicher Ausfall“ (N aufeinanderfolgende Messungen mit 0 %).
+    Grundlage für „Ausfall Echtzeit“. Ausgefallene Fahrten zählen nicht; gezählt wird nur im Horizont.
     """
     if dimension not in ("line", "operator"):
         raise ValueError(dimension)
     rows = conn.execute(
         """
-        SELECT run_id, run_ts, line, operator,
-               SUM(CASE WHEN cancelled = 0 THEN 1 ELSE 0 END) AS eligible,
-               SUM(CASE WHEN cancelled = 0 AND realtime IS NOT NULL THEN 1 ELSE 0 END) AS with_rt
+        SELECT run_ts, stop_id, trip_id, from_stop, planned, line, operator,
+               CASE WHEN realtime IS NOT NULL THEN 1 ELSE 0 END AS rt
         FROM departures
-        WHERE run_ts >= ? AND lead_min >= 0 AND lead_min <= ?
-        GROUP BY run_id, line, operator
-        ORDER BY run_ts, run_id, line, operator
+        WHERE run_ts >= ? AND run_ts <= ? AND lead_min >= 0 AND lead_min <= ? AND cancelled = 0
+        ORDER BY run_ts, id
         """,
-        (to_db_ts(since), horizon_min),
+        (to_db_ts(since), to_db_ts(until), horizon_min),
     ).fetchall()
-    out: dict[str, dict[int, RunMeasurement]] = defaultdict(dict)
+    last_rt: dict[str, datetime] = {}
+    last_obs: dict[str, datetime] = {}
+    open_: dict[str, list[tuple[datetime, str, tuple[str, str, str]]]] = defaultdict(list)
     for r in rows:
         key = line_label(r["line"], r["operator"]) if dimension == "line" else (r["operator"] or UNKNOWN)
-        prev = out[key].get(r["run_id"])
-        eligible, with_rt = int(r["eligible"]), int(r["with_rt"])
-        if prev:
-            eligible += prev.eligible
-            with_rt += prev.with_rt
-        out[key][r["run_id"]] = RunMeasurement(r["run_id"], from_db_ts(r["run_ts"]), eligible, with_rt)
-    return {k: [m for m in v.values() if m.eligible > 0] for k, v in sorted(out.items())}
+        ts = from_db_ts(r["run_ts"])
+        last_obs[key] = ts
+        if r["rt"]:
+            last_rt[key] = ts
+            open_[key] = []
+        else:
+            open_[key].append((ts, r["stop_id"], (r["trip_id"], r["from_stop"], r["planned"])))
+    out: dict[str, RtStreak] = {}
+    for key in sorted(last_obs):
+        obs = open_.get(key, [])
+        out[key] = RtStreak(
+            last_rt=last_rt.get(key),
+            first=obs[0][0] if obs else None,
+            last_obs=last_obs[key],
+            trips=len({o[2] for o in obs}),
+            stops=len({o[1] for o in obs}),
+        )
+    return out
+
+
+def known_lines(conn: sqlite3.Connection, since: datetime) -> list[str]:
+    """Linien (Schlüssel „Linie · Betreiber“), die seit `since` gemessen wurden – für die Auswahl."""
+    rows = conn.execute(
+        "SELECT DISTINCT line, operator FROM departures WHERE run_ts >= ? ORDER BY line, operator",
+        (to_db_ts(since),),
+    ).fetchall()
+    return sorted({line_label(r["line"], r["operator"]) for r in rows})
 
 
 @dataclass(frozen=True)

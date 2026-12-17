@@ -38,6 +38,7 @@ ALERT_KINDS = (
     "no_rt_stop",
     "no_rt_all",
     "outage",
+    "outage_line",
     "low_quote",
     "never_rt",
     "always_on_time",
@@ -51,6 +52,92 @@ DEFAULT_MAIL_KINDS = ("no_rt_all", "no_rt_stop", "collector", "implausible", "sl
 class Stop:
     id: str
     name: str
+
+
+WATCH_FIELDS = ("line", "window_min", "min_trips", "mail", "teams", "active_from", "active_to")
+
+
+@dataclass(frozen=True)
+class WatchedLine:
+    """Ausdrücklich überwachte Linie (Schlüssel wie in der Auswertung: „Linie · Betreiber“)."""
+
+    line: str
+    window_min: int = 30  # so lange keine Prognose …
+    min_trips: int = 2  # … bei mindestens so vielen Fahrten
+    mail: bool = True
+    teams: bool = True
+    active_from: time | None = None  # Überwachungszeit (lokal); None = ganztags
+    active_to: time | None = None
+
+    def active_at(self, t: time) -> bool:
+        a, b = self.active_from, self.active_to
+        if a is None or b is None or a == b:
+            return True
+        return a <= t < b if a < b else (t >= a or t < b)  # über Mitternacht
+
+    @property
+    def channels(self) -> tuple[str, ...]:
+        return tuple(c for c, on in (("mail", self.mail), ("teams", self.teams)) if on)
+
+
+def _watch_time(value: Any, name: str) -> time | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, time):
+        return value.replace(second=0, microsecond=0, tzinfo=None)
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(value).strip())
+    if not m or int(m[1]) > 23 or int(m[2]) > 59:
+        raise ConfigError(f"{name}: keine gültige Uhrzeit (HH:MM): {str(value)[:20]!r}")
+    return time(int(m[1]), int(m[2]))
+
+
+def _int(value: Any, name: str, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int | float) or int(value) != value:
+        raise ConfigError(f"{name}: ganze Zahl von {lo} bis {hi}")
+    if not lo <= value <= hi:
+        raise ConfigError(f"{name}: ganze Zahl von {lo} bis {hi}")
+    return int(value)
+
+
+def watched_line(raw: Any) -> WatchedLine:
+    """Eine überwachte Linie aus Datei/Dashboard prüfen (Dict oder WatchedLine)."""
+    if isinstance(raw, WatchedLine):
+        raw = {f: getattr(raw, f) for f in WATCH_FIELDS}
+    if not isinstance(raw, dict):
+        raise ConfigError("Überwachte Linie: Eintrag mit line, window_min, min_trips, …")
+    unknown = sorted(set(raw) - set(WATCH_FIELDS))
+    if unknown:
+        raise ConfigError(f"Überwachte Linie: unbekannte Einträge: {', '.join(map(str, unknown))[:80]}")
+    line = str(raw.get("line") or "").strip()
+    if not line or len(line) > 200:
+        raise ConfigError("Überwachte Linie: Linie fehlt (oder länger als 200 Zeichen)")
+    start = _watch_time(raw.get("active_from"), f"{line}: Überwachungszeit von")
+    end = _watch_time(raw.get("active_to"), f"{line}: Überwachungszeit bis")
+    if (start is None) != (end is None):
+        raise ConfigError(f"{line}: Überwachungszeit bitte mit von und bis angeben (oder beides leer)")
+    for flag in ("mail", "teams"):
+        if not isinstance(raw.get(flag, True), bool):
+            raise ConfigError(f"{line}: {flag} ist ja/nein (true/false)")
+    return WatchedLine(
+        line=line,
+        window_min=_int(raw.get("window_min", 30), f"{line}: Zeitraum in Minuten", 10, 1440),
+        min_trips=_int(raw.get("min_trips", 2), f"{line}: mindestens Fahrten", 1, 1000),
+        mail=raw.get("mail", True),
+        teams=raw.get("teams", True),
+        active_from=start,
+        active_to=end,
+    )
+
+
+def watched_lines(value: Any) -> tuple[WatchedLine, ...]:
+    if not isinstance(value, list | tuple):
+        raise ConfigError("alerts.watched_lines: Liste überwachter Linien")
+    out = tuple(watched_line(v) for v in value)
+    names = [w.line for w in out]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        raise ConfigError(f"Überwachte Linie doppelt: {dup[0][:80]}")
+    return tuple(sorted(out, key=lambda w: w.line))
 
 
 @dataclass(frozen=True)
@@ -72,7 +159,11 @@ class AlertConfig:
     outage_baseline_quote: float = 0.80
     outage_baseline_days: int = 7
     outage_baseline_min_trips: int = 10
-    outage_consecutive_runs: int = 3
+    outage_window_min: int = 30  # Betreiber: so lange an allen Haltestellen keine Prognose …
+    outage_min_trips: int = 3  # … bei mindestens so vielen Fahrten
+    outage_consecutive_runs: int = (
+        3  # veraltet (bis Dez. 2026), ohne Wirkung; alte monitor.toml bleibt gültig
+    )
     low_quote_threshold: float = 0.0  # 0 = Regel aus
     low_quote_window_min: int = 60
     low_quote_min_trips: int = 20
@@ -90,6 +181,7 @@ class AlertConfig:
     off_kinds: tuple[str, ...] = ()  # abgeschaltete Alarmarten
     mail_kinds: tuple[str, ...] = DEFAULT_MAIL_KINDS  # nur diese per Mail, alle anderen nur im Dashboard
     teams_kinds: tuple[str, ...] = DEFAULT_MAIL_KINDS  # nur diese nach Teams (TEAMS_WEBHOOK_URL)
+    watched_lines: tuple[WatchedLine, ...] = ()  # Linien-Alarme nur für diese (Mail/Teams je Linie)
 
 
 @dataclass(frozen=True)
@@ -199,6 +291,8 @@ def validate_alerts(alerts: AlertConfig) -> AlertConfig:
     for name in ("outage_baseline_quote", "low_quote_threshold", "implausible_min_share", "slow_cycle_share"):
         if not 0 <= getattr(alerts, name) <= 1:
             raise ConfigError(f"alerts.{name} ist ein Anteil zwischen 0 und 1 (z. B. 0.85)")
+    if alerts.outage_window_min < 10:
+        raise ConfigError("alerts.outage_window_min: mindestens 10 Minuten")
     for name, value in vars(alerts).items():
         if isinstance(value, int | float) and not isinstance(value, bool) and value < 0:
             raise ConfigError(f"alerts.{name} darf nicht negativ sein")
@@ -207,6 +301,7 @@ def validate_alerts(alerts: AlertConfig) -> AlertConfig:
         off_kinds=_kinds(alerts.off_kinds, "off_kinds"),
         mail_kinds=_kinds(alerts.mail_kinds, "mail_kinds"),
         teams_kinds=_kinds(alerts.teams_kinds, "teams_kinds"),
+        watched_lines=watched_lines(alerts.watched_lines),
     )
 
 

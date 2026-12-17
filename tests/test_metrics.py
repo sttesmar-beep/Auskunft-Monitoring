@@ -1,5 +1,6 @@
 import sqlite3
 from datetime import datetime, timedelta
+from typing import Any
 
 from rmv_monitor import db, metrics
 from rmv_monitor.db import RunResult
@@ -96,12 +97,24 @@ def test_empty_data(conn: sqlite3.Connection) -> None:
     assert metrics.quote_by(states, "line") == [] and metrics.timeseries(states, TZ) == []
 
 
-def test_run_measurements(conn: sqlite3.Connection) -> None:
-    for i in range(3):
-        ts = T0 + timedelta(minutes=10 * i)
-        save(conn, ts, [dep(ts + timedelta(minutes=5), trip=f"t{i}", rt_delay=None if i else 0)])
-    meas = metrics.run_measurements(conn, T0 - timedelta(hours=1), 30, "line")
-    assert [(m.eligible, m.with_rt) for m in meas["Bus 1 · SWG"]] == [(1, 1), (1, 0), (1, 0)]
+def test_rt_streaks(conn: sqlite3.Connection) -> None:
+    """Über alle Haltestellen: Folge ohne Prognose beginnt nach der letzten Prognose (gleich wo)."""
+    later = T0 + timedelta(minutes=25)
+
+    def one(ts: datetime, stop: str, trip: str, planned: datetime, **kw: Any) -> None:
+        save(conn, ts, [dep(planned, trip=trip, stop_id=stop, **kw)], stop_id=stop)
+
+    one(T0, "1", "a", T0 + timedelta(minutes=5), rt_delay=0)
+    one(T0 + timedelta(minutes=10), "1", "t1", T0 + timedelta(minutes=15), rt_delay=None)
+    one(T0 + timedelta(minutes=20), "2", "t2", later, rt_delay=None)
+    one(T0 + timedelta(minutes=21), "2", "t2", later, rt_delay=None)  # dieselbe Fahrt, zählt einmal
+    one(T0 + timedelta(minutes=22), "3", "x", later, cancelled=True, rt_delay=None)  # Ausfall zählt nicht
+    end = T0 + timedelta(minutes=22)
+    s = metrics.rt_streaks(conn, T0 - timedelta(hours=1), end, 30, "line")["Bus 1 · SWG"]
+    assert (s.last_rt, s.first, s.trips, s.stops) == (T0, T0 + timedelta(minutes=10), 2, 2)
+    assert s.last_obs == T0 + timedelta(minutes=21)
+    op = metrics.rt_streaks(conn, T0 + timedelta(minutes=5), end, 30, "operator")["SWG"]
+    assert op.last_rt is None and op.first == T0 + timedelta(minutes=10)
 
 
 def test_db_timestamps_roundtrip() -> None:

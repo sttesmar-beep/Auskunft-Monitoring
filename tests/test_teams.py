@@ -138,15 +138,17 @@ def test_alarm_and_ok_on_both_channels(
 
 def test_teams_kinds_separate(conn: sqlite3.Connection, cfg: Config, found: list[alerts.Finding]) -> None:
     """Nur nach Teams: OK-Meldung auch nur dort (nicht per Mail, die den Alarm nie hatte)."""
-    found[:] = [alerts.Finding("outage:line:X", "outage", "Linie X", "d")]
+    found[:] = [alerts.Finding("outage:operator:X", "outage", "Betreiber X", "d")]
     cfg = replace(cfg, alerts=replace(cfg.alerts, teams_kinds=("outage",)))
     mail, team = Box(), Box()
     run(conn, cfg, 0, mail, team)
-    assert mail.items == [] and team.subjects() == ["[RMV-Monitor] ALARM: Ausfall Echtzeit – Linie X"]
+    assert mail.items == [] and team.subjects() == [
+        "[RMV-Monitor] ALARM: Ausfall Echtzeit Betreiber – Betreiber X"
+    ]
     found.clear()
     run(conn, cfg, 10, mail, team)
     assert mail.items == []
-    assert team.subjects()[-1] == "[RMV-Monitor] OK: Ausfall Echtzeit behoben – Linie X"
+    assert team.subjects()[-1] == "[RMV-Monitor] OK: Echtzeit wieder da – Betreiber X"
 
 
 def test_one_channel_down_other_still_gets_it(

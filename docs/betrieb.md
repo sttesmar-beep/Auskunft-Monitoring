@@ -156,7 +156,8 @@ sudo rm /var/lib/rmv-monitor/waechter.json
 
 ## Teams einrichten
 Alarme, Server-Meldungen und Lagebericht gehen zusätzlich in einen Teams-Kanal (Mail bleibt). Welche
-Alarmarten nach Teams gehen, steht im Dashboard unter „Alarme & Benachrichtigung“ (Spalte „per Teams“).
+Alarmarten nach Teams gehen, steht im Dashboard unter „Alarme & Benachrichtigung“ (Spalte „per Teams“;
+überwachte Linien je Linie unter „Überwachte Linien“).
 Die OK-Meldung kommt immer genau dort, wo auch der Alarm ankam.
 
 1. In Teams im gewünschten Kanal: „…“ (Weitere Optionen) → **Workflows** → Vorlage

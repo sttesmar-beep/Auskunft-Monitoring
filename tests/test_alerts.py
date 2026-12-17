@@ -46,14 +46,16 @@ def quiet(cfg: Config) -> Config:
     )
 
 
-def test_outage_detected_after_n_runs(conn: sqlite3.Connection, cfg: Config) -> None:
+def test_outage_detected_after_window(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Betreiber: erst nach 30 min ohne Prognose (Standard); Linien ohne Überwachung nie."""
     cfg = quiet(cfg)
     last = fill(conn, 12, T0, rt=True)
-    last = fill(conn, 2, last + timedelta(minutes=10), rt=False)
-    assert "outage:line:Bus 1 · SWG" not in kinds(alerts.evaluate(conn, cfg, last))
+    start = last + timedelta(minutes=10)
+    last = fill(conn, 3, start, rt=False)
+    assert "outage:operator:SWG" not in kinds(alerts.evaluate(conn, cfg, last))
     last = fill(conn, 1, last + timedelta(minutes=10), rt=False)
     found = kinds(alerts.evaluate(conn, cfg, last))
-    assert {"outage:line:Bus 1 · SWG", "outage:operator:SWG"} <= found
+    assert "outage:operator:SWG" in found and not any(":line:" in k for k in found)
 
 
 def test_no_outage_for_line_that_never_had_realtime(conn: sqlite3.Connection, cfg: Config) -> None:
@@ -105,10 +107,10 @@ def test_state_new_reminder_resolved(conn: sqlite3.Connection, cfg: Config) -> N
     assert step(T0 + timedelta(hours=27), []).empty
     assert step(T0 + timedelta(hours=28), [f]).new == [f]  # erneut aufgetreten
     assert len(sent) == 4
-    assert sent[0][0] == "[RMV-Monitor] ALARM: Ausfall Echtzeit – Linie 'Ö' 50%_;"
+    assert sent[0][0] == "[RMV-Monitor] ALARM: Ausfall Echtzeit Betreiber – Linie 'Ö' 50%_;"
     assert "Linie 'Ö' 50%_;" in sent[0][1]
-    assert sent[1][0] == "[RMV-Monitor] ALARM (weiterhin): Ausfall Echtzeit – Linie 'Ö' 50%_;"
-    assert sent[2][0] == "[RMV-Monitor] OK: Ausfall Echtzeit behoben – Linie 'Ö' 50%_;"
+    assert sent[1][0] == "[RMV-Monitor] ALARM (weiterhin): Ausfall Echtzeit Betreiber – Linie 'Ö' 50%_;"
+    assert sent[2][0] == "[RMV-Monitor] OK: Echtzeit wieder da – Linie 'Ö' 50%_;"
     assert "Dauer 1 d 2 h" in sent[2][1]
 
 
@@ -269,19 +271,19 @@ def test_only_mail_kinds_are_mailed(
     conn: sqlite3.Connection, cfg: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Nicht ausgewählte Alarmarten nur im Dashboard; wird die Art später ausgewählt, kommt die Mail."""
-    found = [alerts.Finding("outage:line:Bus 1", "outage", "Linie Bus 1", "d")]
+    found = [alerts.Finding("outage:operator:SWG", "outage", "Betreiber SWG", "d")]
     monkeypatch.setattr(alerts, "evaluate", lambda *_a: found)
     out = Outbox()
     assert cfg.alerts.mail_kinds == ("collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycle")
     alerts.run_alerts(conn, cfg, T0, out)
     alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=10), out)
-    assert out.mails == [] and active_keys(conn) == {"outage:line:Bus 1"}
+    assert out.mails == [] and active_keys(conn) == {"outage:operator:SWG"}
     found.append(alerts.Finding("collector:1", "collector", "Halt", "Timeout"))
     alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=20), out)
     assert out.subjects() == ["[RMV-Monitor] ALARM: Erfassung gestört – Halt"]
     more = replace(cfg, alerts=replace(cfg.alerts, mail_kinds=("collector", "outage")))
     alerts.run_alerts(conn, more, T0 + timedelta(minutes=30), out)
-    assert out.subjects()[-1] == "[RMV-Monitor] ALARM: Ausfall Echtzeit – Linie Bus 1"
+    assert out.subjects()[-1] == "[RMV-Monitor] ALARM: Ausfall Echtzeit Betreiber – Betreiber SWG"
     found.clear()
     alerts.run_alerts(conn, cfg, T0 + timedelta(minutes=40), out)  # behoben: nur die gemailten melden
     assert out.subjects()[-1] == "[RMV-Monitor] OK: 2 Alarme behoben"

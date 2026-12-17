@@ -21,7 +21,8 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Erfassung gestört | Eine Haltestelle ließ sich N-mal in Folge nicht abrufen (z. B. rmv.de blockt, Layout geändert) |
 | Keine Echtzeit an Haltestelle | Seit mindestens 15 min (`alerts.no_rt_stop_minutes`) Abfahrten auf der Tafel, aber **keine einzige** Prognose (ganze Tafel; fehlgeschlagene Messungen zählen nicht, die letzte gültige Messung muss jünger als 15 min sein). Bei 10-min-Takt meldet sich der Alarm also nach etwa 20 min |
 | Keine Echtzeit an allen Haltestellen | Seit mindestens 15 min (`alerts.no_rt_all_minutes`) an **allen** aktiven Haltestellen (mind. 2) keine Prognose – Echtzeitsystem im Hintergrund prüfen. Unabhängig vom Alarm je Haltestelle abschaltbar (0 = aus) |
-| Ausfall Echtzeit | Linie/Betreiber mit sonst ≥ 80 % Quote hat in N Messungen in Folge keine Prognose |
+| Ausfall Echtzeit Betreiber | Ein Betreiber hatte **an allen Haltestellen zusammen** seit mindestens 30 min (`alerts.outage_window_min`) keine Prognose, bei mindestens 3 Fahrten (`alerts.outage_min_trips`), obwohl er sonst ≥ 80 % Quote hat (7 Tage). Liefert er an einer Haltestelle noch Prognosen, gibt es keinen Alarm |
+| Ausfall Echtzeit Linie | Nur für **überwachte Linien** (Dashboard: „Überwachte Linien“). Je Linie einstellbar: Minuten ohne Prognose (Standard 30), mindestens Fahrten (2), per Mail / per Teams, Überwachungszeit (z. B. 05:00–22:00; sonst ganztags). Ohne Eintrag gibt es keine Linien-Alarme |
 | Quote niedrig | Gesamtquote der letzten 60 min unter einer Schwelle – **standardmäßig aus** (`low_quote_threshold = 0`) |
 | Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich |
 | Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit |
@@ -29,14 +30,17 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Messrunde zu lang | Eine Messrunde (letzte Messdauer je Haltestelle + Pausen) dauert mehr als 80 % des Messtakts (`alerts.slow_cycle_share`) – Takt verlängern oder Haltestellen reduzieren, sonst fallen Messungen aus |
 
 Jeder Alarm wird einmal gemeldet, nach 24 h erinnert und mit einer **OK-Meldung** beendet, sobald er nicht mehr
-zutrifft. „Keine Echtzeit …“ gilt erst als behoben, wenn wieder eine Prognose angezeigt wurde („OK: Echtzeit wieder
+zutrifft. „Keine Echtzeit …“ und „Ausfall Echtzeit …“ gelten erst als behoben, wenn wieder eine Prognose angezeigt wurde („OK: Echtzeit wieder
 da“, mit Dauer der Störung) – gestörte Messungen beenden den Alarm nicht. Betreff: `[RMV-Monitor] ALARM: …` bzw.
 `[RMV-Monitor] OK: …`.
 
 Per Mail gehen standardmäßig nur „Keine Echtzeit an allen Haltestellen“, „Keine Echtzeit an Haltestelle“,
 „Erfassung gestört“, „Erfassung unplausibel“ und „Messrunde zu lang“; alle übrigen stehen nur im Dashboard
 (Reiter „Alarme 7 Tage“). Wer die Mail-Auswahl schon einmal im Dashboard gespeichert hat oder in `monitor.toml`
-`mail_kinds` einträgt, muss neue Alarmarten dort selbst anhaken.
+`mail_kinds` einträgt, muss neue Alarmarten dort selbst anhaken. Ausnahme „Ausfall Echtzeit Linie“: Mail und
+Teams stellt man je überwachter Linie ein. Ein laufender Linien-Alarm bleibt auch außerhalb der Überwachungszeit
+bestehen, bis wieder eine Prognose kommt; neue entstehen nur in dieser Zeit. Entfernt man eine Linie, endet ihr
+Alarm ohne OK-Meldung („Linie nicht mehr überwacht“).
 
 Ist nur **eine** Haltestelle aktiv, zeigt das Dashboard einen Hinweis: der Sammelalarm „an allen Haltestellen“
 braucht mindestens zwei.
