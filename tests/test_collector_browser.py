@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from playwright.sync_api import BrowserContext, Route
@@ -372,3 +374,57 @@ def test_new_stop_without_id(fast_cfg: Config, tmp_path: Path, caplog: pytest.Lo
     assert res.ok and res.board_stop_ids == ("936433",), res.error
     assert not [r for r in caplog.records if r.levelname == "WARNING" and "ID" in r.getMessage()]
     assert all(p.name.startswith("neu_") for p in (tmp_path / "debug").iterdir())
+
+
+# Variante: Die App merkt sich die letzte Suche und lädt beim nächsten Aufruf sofort deren Tafel
+# (denkbar bei einer gemeinsamen Browsersitzung je Messrunde).
+STALE_HTML = SEARCH_HTML.replace(
+    "gate('ServerInfo').then(",
+    "if (localStorage.getItem('last')) { gate('StationBoard', {req: {stbLoc: {lid: 'A=1@O=Alt@L='"
+    " + localStorage.getItem('last') + '@'}}}); }\ngate('ServerInfo').then(",
+).replace(
+    "  document.getElementById('tafel').innerText = TAFEL;",
+    "  localStorage.setItem('last', gewaehlt);\n  document.getElementById('tafel').innerText = TAFEL;",
+)
+
+
+def _collect_many(cfg: Config, hook: Callable[[BrowserContext], None], stops: list[Stop]) -> list[Any]:
+    clock = lambda: datetime(2026, 12, 16, 10, 20, tzinfo=TZ)  # noqa: E731
+    try:
+        with Collector(cfg, context_hook=hook, clock=clock) as c:
+            return [c.collect(s) for s in stops]
+    except Exception as exc:  # pragma: no cover - nur ohne Browser
+        if "Executable doesn't exist" in str(exc):
+            pytest.skip("Chromium für Playwright nicht installiert")
+        raise
+
+
+def test_one_session_per_round_consent_once(fast_cfg: Config, caplog: pytest.LogCaptureFixture) -> None:
+    """Eine Browsersitzung je Messrunde: Cookie-Dialog nur bei der ersten Haltestelle; Zeiten im Protokoll."""
+    caplog.set_level(logging.INFO, logger="rmv_monitor.collector")
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    hook = _hook(200, body, html=SEARCH_HTML)
+    stop = Stop("936433", "Gießen Bahnhof")
+    results = _collect_many(fast_cfg, hook, [stop, stop, stop])
+    assert [r.ok for r in results] == [True, True, True], [r.error for r in results]
+    assert caplog.text.count("Cookie-Dialog bestätigt") == 1
+    assert "Zeiten: Laden " in caplog.text and " · Suche " in caplog.text and " · Nachlauf " in caplog.text
+    # ohne Cookie-Wartezeit ist die zweite Haltestelle deutlich schneller
+    assert results[1].duration_s is not None and results[0].duration_s is not None
+    assert results[1].duration_s < results[0].duration_s
+
+
+@pytest.mark.parametrize("direct_wait_s", [0, 1])
+def test_stale_board_of_previous_stop_is_ignored(fast_cfg: Config, direct_wait_s: float) -> None:
+    """Liegengebliebene Tafel der vorigen Haltestelle (936433) zählt nicht für die nächste (936400)."""
+    cfg = replace(fast_cfg, collector=replace(fast_cfg.collector, direct_wait_s=direct_wait_s))
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    log: dict[str, list[str]] = {}
+    hook = _hook(200, body, html=STALE_HTML, log=log)
+    first, second = _collect_many(
+        cfg, hook, [Stop("936433", "Gießen Bahnhof"), Stop("936400", "Gießen Oswaldsgarten")]
+    )
+    assert first.ok and second.ok, (first.error, second.error)
+    assert any("@L=936433@" in p and "O=Alt" in p for p in log["stb_post"])  # die alte Tafel kam wirklich
+    assert second.board_stop_ids == ("936400",)
+    assert {d.stop_id for d in second.departures} == {"936400"} and len(second.departures) == 6

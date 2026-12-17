@@ -76,6 +76,6 @@ teams_kinds = ["collector", "no_rt_stop", "no_rt_all", "implausible", "slow_cycl
 [collector]
 board_url = "https://www.rmv.de/auskunft/rmv/app/#!P|SQ!H|{stop_id}"
 page_timeout_s = 45
-settle_s = 3                 # Wartezeit nach dem Laden, bis alle Antworten da sind
+settle_s = 1                 # Wartezeit nach der Tafel, bis alle Antworten da sind
 consent_wait_s = 8           # so lange auf den Cookie-Dialog warten (nur „Auswahl bestätigen“, nie „Alle bestätigen“)
-direct_wait_s = 3            # so lange auf eine Tafel direkt aus board_url warten, danach selbst suchen
+direct_wait_s = 0            # 0 = gleich per Formular suchen (die Tafel aus board_url kommt nicht, Stand 12/2026)

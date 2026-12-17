@@ -106,6 +106,27 @@ Zugang wieder abschalten (Dashboard nur noch per SSH-Tunnel):
 sudo rm /etc/rmv-monitor/compose.override.yaml && cd /opt/rmv-monitor && sudo docker compose up -d
 ```
 
+## Messung beschleunigen (Wartezeiten)
+Seit 12/2026 nutzt der Collector **eine Browsersitzung je Messrunde** (Cookie-Dialog nur bei der ersten
+Haltestelle) und schreibt je Haltestelle die Dauer der Schritte ins Protokoll („Zeiten: Laden … · Cookie … ·
+Suche … · Tafel … · Nachlauf …“). Die Wartezeiten stehen in `/etc/rmv-monitor/monitor.toml`, Abschnitt
+`[collector]`; eine ältere Datei enthält noch `settle_s = 3` und `direct_wait_s = 3`. Auf die neuen Werte stellen
+(Sicherung `monitor.toml.bak` wird angelegt):
+```bash
+sudo sed -i.bak -E 's/^settle_s = [0-9.]+/settle_s = 1/; s/^direct_wait_s = [0-9.]+/direct_wait_s = 0/' /etc/rmv-monitor/monitor.toml
+```
+```bash
+grep -E '^(settle_s|direct_wait_s)' /etc/rmv-monitor/monitor.toml
+```
+Wirkt beim nächsten Takt (spätestens nach dem Update). Zeiten der letzten Messungen ansehen:
+```bash
+cd /opt/rmv-monitor && sudo docker compose logs --tail 200 collector | grep 'Zeiten:'
+```
+Zurück auf die alten Werte, falls Messungen danach öfter scheitern:
+```bash
+sudo cp /etc/rmv-monitor/monitor.toml.bak /etc/rmv-monitor/monitor.toml
+```
+
 ## Update
 Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten
 Daten inkl. Live-Abruf einer Haltestelle → Umschalten → Gesundheitsprüfung. Bei jedem Fehler automatischer Rücksprung

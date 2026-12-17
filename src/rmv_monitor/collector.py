@@ -101,12 +101,29 @@ def _json_or_text(text: str | None) -> Any:
         return text
 
 
+def _request_board_ids(r: Response) -> list[str]:
+    """HAFAS-IDs, für die diese Anfrage eine Abfahrtstafel (StationBoard) wollte."""
+    req = _json_or_text(r.request.post_data)
+    if not isinstance(req, dict):
+        return []
+    ids = []
+    for svc in req.get("svcReqL") or []:
+        if not isinstance(svc, dict) or svc.get("meth") != "StationBoard":
+            continue
+        loc = (svc.get("req") or {}).get("stbLoc") or {}
+        found = _stop_id_from_loc(loc) if isinstance(loc, dict) else None
+        if found:
+            ids.append(found)
+    return ids
+
+
 @dataclass
 class _Capture:
     responses: list[Response] = field(default_factory=list)
     requests: list[str] = field(default_factory=list)  # für den Debug-Modus: alle Datenabrufe
     _parsed: dict[int, Any] = field(default_factory=dict)
     _raw_text: dict[int, str | None] = field(default_factory=dict)
+    _start: int = 0
 
     def on_response(self, response: Response) -> None:
         kind = response.request.resource_type
@@ -132,13 +149,28 @@ class _Capture:
             self._parsed[key] = parsed if isinstance(parsed, dict | list) else None
         return self._parsed[key]
 
-    def payloads(self) -> list[Any]:
-        return [
-            p for p in (self._payload(r) for r in self.responses) if isinstance(p, dict) and "svcResL" in p
-        ]
+    def start_here(self) -> None:
+        """Für die Auswertung nur Antworten ab jetzt (z. B. nicht eine liegengebliebene Tafel der vorigen
+        Haltestelle); das Debug-Protokoll behält alle."""
+        self._start = len(self.responses)
 
-    def has_board(self) -> bool:
-        return any(find_station_boards(p) for p in self.payloads())
+    @property
+    def counted(self) -> list[Response]:
+        return self.responses[self._start :]
+
+    def payloads(self, stop_id: str | None = None) -> list[Any]:
+        """HAFAS-Antworten; mit `stop_id` ohne Tafeln, die für eine andere Haltestelle angefragt wurden."""
+        out = []
+        for r in self.counted:
+            if stop_id and (ids := _request_board_ids(r)) and stop_id not in ids:
+                continue
+            p = self._payload(r)
+            if isinstance(p, dict) and "svcResL" in p:
+                out.append(p)
+        return out
+
+    def has_board(self, stop_id: str | None = None) -> bool:
+        return any(find_station_boards(p) for p in self.payloads(stop_id))
 
     def hafas_summary(self) -> list[str]:
         out = []
@@ -154,16 +186,9 @@ class _Capture:
     def board_stop_ids(self) -> list[str]:
         """HAFAS-IDs der Haltestellen, für die eine Tafel angefragt wurde (aus der StationBoard-Anfrage)."""
         ids: list[str] = []
-        for r in self.responses:
-            req = _json_or_text(r.request.post_data)
-            if not isinstance(req, dict):
-                continue
-            for svc in req.get("svcReqL") or []:
-                if not isinstance(svc, dict) or svc.get("meth") != "StationBoard":
-                    continue
-                loc = (svc.get("req") or {}).get("stbLoc") or {}
-                found = _stop_id_from_loc(loc) if isinstance(loc, dict) else None
-                if found and found not in ids:
+        for r in self.counted:
+            for found in _request_board_ids(r):
+                if found not in ids:
                     ids.append(found)
         return ids
 
@@ -226,12 +251,15 @@ def _handle_consent(page: Page, capture: _Capture, wait_s: float) -> tuple[str |
     return label, board_before
 
 
-def _wait_for_board(page: Page, capture: _Capture, timeout_s: float, idle: bool = True) -> bool:
-    """Warten, bis eine StationBoard-Antwort da ist, dann kurz bis Ruhe im Netz."""
+def _wait_for_board(
+    page: Page, capture: _Capture, timeout_s: float, idle: bool = True, stop_id: str | None = None
+) -> bool:
+    """Warten, bis eine StationBoard-Antwort da ist (mit `stop_id`: für diese Haltestelle), dann kurz bis
+    Ruhe im Netz."""
     deadline = time.monotonic() + timeout_s
-    while not capture.has_board() and time.monotonic() < deadline:
+    while not capture.has_board(stop_id) and time.monotonic() < deadline:
         page.wait_for_timeout(250)
-    found = capture.has_board()
+    found = capture.has_board(stop_id)
     if not found:
         log.debug("keine StationBoard-Antwort innerhalb von %.0f s", timeout_s)
     if idle:
@@ -298,6 +326,22 @@ def _search_stop(page: Page, stop: Stop, timeout_s: float) -> None:
     search.first.click(timeout=2000)
 
 
+class _Steps:
+    """Dauer der Schritte einer Messung fürs Protokoll („Laden 1,2 s · Cookie 0,0 s · …“)."""
+
+    def __init__(self) -> None:
+        self._last = time.monotonic()
+        self.parts: list[tuple[str, float]] = []
+
+    def done(self, name: str) -> None:
+        now = time.monotonic()
+        self.parts.append((name, now - self._last))
+        self._last = now
+
+    def text(self) -> str:
+        return " · ".join(f"{n} {d:.1f} s".replace(".", ",") for n, d in self.parts)
+
+
 class Collector:
     def __init__(
         self,
@@ -312,6 +356,9 @@ class Collector:
         self.clock = clock or (lambda: datetime.now(cfg.tz))
         self._pw: Playwright | None = None
         self._browser: Browser | None = None
+        # Eine Browsersitzung für die ganze Messrunde: Cookie-Dialog nur einmal. Nach jedem Fehler neu.
+        self._context: BrowserContext | None = None
+        self._consented = False
 
     def __enter__(self) -> Collector:
         self._pw = sync_playwright().start()
@@ -324,10 +371,33 @@ class Collector:
         return self
 
     def __exit__(self, *exc: object) -> None:
+        self._drop_context()
         if self._browser:
             self._browser.close()
         if self._pw:
             self._pw.stop()
+
+    def _get_context(self) -> BrowserContext:
+        assert self._browser is not None, "Collector nur mit 'with' benutzen"
+        if self._context is None:
+            self._context = self._browser.new_context(
+                locale="de-DE", timezone_id=self.cfg.timezone, service_workers="block"
+            )
+            if self.context_hook:
+                self.context_hook(self._context)
+            self._context.route("**/*", _block_ballast)  # zuletzt registriert = zuerst geprüft
+            self._consented = False
+        return self._context
+
+    def _drop_context(self) -> None:
+        """Browsersitzung verwerfen (nach Fehler/Absturz): die nächste Haltestelle beginnt frisch."""
+        if self._context is not None:
+            try:
+                self._context.close()
+            except Exception:
+                log.debug("Browsersitzung ließ sich nicht schließen", exc_info=True)
+        self._context = None
+        self._consented = False
 
     def collect(self, stop: Stop) -> RunResult:
         started = time.monotonic()
@@ -337,6 +407,7 @@ class Collector:
                 result = self._attempt(stop, run_ts)
                 return replace(result, duration_s=time.monotonic() - started)
             except Exception as exc:
+                self._drop_context()
                 first_line = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
                 if "crash" in first_line.lower() and attempt < MAX_ATTEMPTS:
                     log.warning("%s (%s): Seite abgestürzt, neuer Versuch", stop.name, stop.id)
@@ -348,33 +419,38 @@ class Collector:
         raise AssertionError("unerreichbar")  # pragma: no cover
 
     def _attempt(self, stop: Stop, run_ts: datetime) -> RunResult:
-        assert self._browser is not None, "Collector nur mit 'with' benutzen"
         url = self.cfg.collector.board_url.format(stop_id=stop.id)
         timeout_ms = self.cfg.collector.page_timeout_s * 1000
-        context = self._browser.new_context(
-            locale="de-DE", timezone_id=self.cfg.timezone, service_workers="block"
-        )
-        if self.context_hook:
-            self.context_hook(context)
-        context.route("**/*", _block_ballast)  # zuletzt registriert = zuerst geprüft
+        context = self._get_context()
         capture = _Capture()
         page = context.new_page()
         page.on("response", capture.on_response)
+        steps = _Steps()
         try:
             try:
                 resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                 if resp is not None and resp.status >= 400:
                     raise RuntimeError(f"HTTP {resp.status} beim Laden der Seite")
+                steps.done("Laden")
                 cc = self.cfg.collector
-                label, board_before = _handle_consent(page, capture, cc.consent_wait_s)
-                if label and not board_before:
-                    # Die Tafel aus der URL lädt teils erst nach gespeicherter Einwilligung -> neu laden
-                    page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
-                    if _click_consent(page):
-                        log.warning("Cookie-Dialog erschien nach dem Neuladen erneut")
+                if not self._consented:
+                    label, board_before = _handle_consent(page, capture, cc.consent_wait_s)
+                    self._consented = label is not None
+                    if label and not board_before and cc.direct_wait_s > 0:
+                        # Die Tafel aus der URL lädt teils erst nach gespeicherter Einwilligung -> neu laden
+                        page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+                        if _click_consent(page):
+                            log.warning("Cookie-Dialog erschien nach dem Neuladen erneut")
+                elif _click_consent(page):  # Einwilligung schon erteilt; Dialog nur falls doch noch da
+                    log.warning("Cookie-Dialog erschien trotz Einwilligung erneut")
+                steps.done("Cookie")
                 search_error = None
                 board_wait = cc.page_timeout_s
-                if not _wait_for_board(page, capture, cc.direct_wait_s, idle=False):
+                direct = cc.direct_wait_s > 0 and _wait_for_board(
+                    page, capture, cc.direct_wait_s, idle=False, stop_id=stop.id or None
+                )
+                if not direct:
+                    capture.start_here()  # nur Antworten auf die eigene Suche zählen, nicht die vorige Tafel
                     try:
                         _search_stop(page, stop, cc.page_timeout_s)
                     except Exception as exc:
@@ -383,8 +459,11 @@ class Collector:
                             raise
                         log.warning("%s (%s): Suche fehlgeschlagen: %s", stop.name, stop.id, search_error)
                         board_wait = 0  # es kommt keine Tafel mehr, gleich mit dem Rückfall auswerten
+                    steps.done("Suche")
                 _wait_for_board(page, capture, board_wait)
+                steps.done("Tafel")
                 page.wait_for_timeout(self.cfg.collector.settle_s * 1000)
+                steps.done("Nachlauf")
             except Exception:
                 if self.debug_dir:
                     try:
@@ -405,7 +484,9 @@ class Collector:
                 log.info("%s: neue Haltestelle, RMV meldet HAFAS-ID %s", stop.name, ", ".join(board_ids))
             elif board_ids:
                 log.info("%s: HAFAS-ID %s passt zur Konfiguration", stop.name, stop.id)
-            payloads = capture.payloads()
+            # Kamen Tafeln für mehrere Haltestellen, zählt nur die gesuchte (Schutz gegen liegengebliebene
+            # Antworten der vorigen Haltestelle). Meldet RMV nur eine andere ID, bleibt es wie bisher.
+            payloads = capture.payloads(stop.id if stop.id in board_ids else None)
             departures = parse_payloads(payloads, stop.id, self.cfg.tz)
             source = "net"
             text = ""
@@ -418,13 +499,14 @@ class Collector:
                 self._write_debug(stop, run_ts, page, capture, text)
             n_boards = sum(len(find_station_boards(p)) for p in payloads)
             log.info(
-                "%s (%s): %d Abfahrten, Quelle %s, %d HAFAS-Antworten, davon %d StationBoard",
+                "%s (%s): %d Abfahrten, Quelle %s, %d HAFAS-Antworten, davon %d StationBoard; Zeiten: %s",
                 stop.name,
                 stop.id,
                 len(departures),
                 source,
                 len(capture.responses),
                 n_boards,
+                steps.text(),
             )
             ok = bool(departures)
             return RunResult(
@@ -437,7 +519,10 @@ class Collector:
                 board_stop_ids=tuple(board_ids),
             )
         finally:
-            context.close()
+            try:
+                page.close()
+            except Exception:
+                log.debug("Seite ließ sich nicht schließen", exc_info=True)
 
     def _write_debug(self, stop: Stop, run_ts: datetime, page: Page, capture: _Capture, text: str) -> None:
         assert self.debug_dir is not None
