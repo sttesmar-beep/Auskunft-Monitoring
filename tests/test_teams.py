@@ -234,3 +234,36 @@ def test_error_text_hides_url() -> None:
         teams.send_teams(URL, "T", "x", opener=FakeOpener(fail=ValueError(f"kaputt: {URL}")))
     assert "sig=geheim" not in str(info.value) and "(Webhook-Adresse)" in str(info.value)
     assert info.value.__cause__ is None and info.value.__suppress_context__
+
+
+def _http_error(body: bytes, code: int = 400) -> Exception:
+    import io
+    import urllib.error
+
+    return urllib.error.HTTPError(URL, code, "Bad Request", {}, io.BytesIO(body))  # type: ignore[arg-type]
+
+
+def test_error_shows_microsoft_reason() -> None:
+    """Workflows begründet Ablehnungen im Antworttext (z. B. Workflow gelöscht) – das muss in die Meldung."""
+    body = json.dumps(
+        {
+            "error": {
+                "code": "WorkflowTriggerIsNotEnabled",
+                "message": f"Workflow 'x' trigger 'manual' with state 'Deleted' ({URL}) sig=abc123",
+            }
+        }
+    ).encode()
+    with pytest.raises(OSError) as info:
+        teams.send_teams(URL, "T", "x", opener=FakeOpener(fail=_http_error(body)))
+    text = str(info.value)
+    assert "400" in text and "WorkflowTriggerIsNotEnabled" in text and "Deleted" in text
+    assert "sig=geheim" not in text and "abc123" not in text and "\n" not in text
+
+
+def test_error_reason_odd_bodies() -> None:
+    """Gegenproben: kein JSON, leer, riesig, kaputtes UTF-8 – Meldung bleibt kurz und einzeilig."""
+    for body in (b"", b"<html>\n Fehler \xff</html>", b"x" * 100_000, b'{"error": "nur Text"}'):
+        with pytest.raises(OSError) as info:
+            teams.send_teams(URL, "T", "x", opener=FakeOpener(fail=_http_error(body)))
+        text = str(info.value)
+        assert "400" in text and "\n" not in text and len(text) < 400

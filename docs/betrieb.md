@@ -178,8 +178,43 @@ cd /opt/rmv-monitor && sudo docker compose exec -T collector rmv-monitor test-te
 Alternativ im Dashboard: „Testnachricht an Teams“ bzw. „Probealarm senden“ (geht an Mail und Teams).
 
 Fällt ein Kanal aus, kommt die Meldung über den anderen; der Fehler steht im Protokoll
-(`docker compose logs collector`). Eine neue Adresse (Workflow neu angelegt) einfach in `monitor.env` ersetzen
-und Schritt 4 wiederholen.
+(`docker compose logs collector`), samt Begründung von Microsoft (z. B. `WorkflowTriggerIsNotEnabled`).
+Eine neue Adresse (Workflow neu angelegt) einfach in `monitor.env` ersetzen und Schritt 4 wiederholen.
+
+> **Wichtig:** Docker liest `monitor.env` nur beim **Anlegen** der Container. Nach jeder Änderung an
+> `monitor.env` daher `sudo docker compose up -d --force-recreate` – ein `docker compose exec …` danach
+> läuft sonst noch mit den alten Werten. Prüfen, welcher Workflow im Container eingetragen ist (zeigt nur die
+> Workflow-Nummer, nicht die geheime Signatur):
+```bash
+cd /opt/rmv-monitor && sudo docker compose exec -T collector sh -c 'echo "$TEAMS_WEBHOOK_URL" | grep -o "workflows/[0-9a-f-]*"'
+```
+
+### Variante: erst nur an mich (Chat mit dem Flow-Bot)
+Zum Ausprobieren gehen die Meldungen statt in einen Kanal in den eigenen Chat:
+1. Teams → **Workflows** → Vorlage **„Webhookwarnungen an … (Sie) senden“** → Workflow hinzufügen,
+   Adresse wie oben in `monitor.env` eintragen.
+2. Workflow **bearbeiten**. Er hat eine Weiche („Attachments is null“) mit zwei Schritten „Post card in a
+   chat or channel“ (Zweig „Wahr“ und Zweig „Falsch“ in „For each“). **Beide** so einstellen:
+   - Posten als: **Flow bot**
+   - Posten in: **Chat with Flow bot**
+   - Empfänger: die eigene Adresse aus der Auswahlliste
+3. Im Zweig **„Wahr“** zusätzlich im Feld „Adaptive Card“ über **fx** diesen Ausdruck eintragen (nimmt die
+   Karte aus dem Anhang, sonst den ganzen Inhalt):
+```
+string(coalesce(triggerBody()?['attachments']?[0]?['content'], triggerBody()))
+```
+4. Speichern, dann Schritt 4 von oben (`--force-recreate`, `test-teams`).
+
+### Fehlerbilder
+Fehler **im** Workflow sieht man nicht auf dem Server (Teams antwortet sofort mit „202 angenommen“), sondern
+in Teams unter Workflows → Workflow → **Ausführungsverlauf**.
+
+| Meldung | Ursache | Lösung |
+|---|---|---|
+| Server: `HTTP Error 400 … WorkflowTriggerIsNotEnabled … state 'Deleted'` | Adresse gehört zu einem gelöschten Workflow, oder Container nach Änderung an `monitor.env` nicht neu angelegt | Aktuelle Adresse in `monitor.env`, dann `--force-recreate` |
+| Verlauf: „Call made for a thread which is not a ChatThread“ | Schritt postet in „Group chat“ / Notizen-Chat | Posten als Flow bot, Posten in „Chat with Flow bot“ |
+| Verlauf: „Invalid ThreadId“ | wie oben, meist im zweiten (noch nicht umgestellten) Schritt | **beide** Schritte umstellen |
+| Verlauf: „Property 'type' must be 'AdaptiveCard'“ | Zweig „Wahr“ postet den ganzen Inhalt statt der Karte | Ausdruck aus Schritt 3 der Variante eintragen |
 
 ## Überwachung von außen (healthchecks.io)
 Fällt der ganze Server aus (Strom, Netz, Festplatte), kann er selbst nichts mehr melden. Dafür meldet sich der

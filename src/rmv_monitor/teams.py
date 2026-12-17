@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any
@@ -17,6 +19,24 @@ log = logging.getLogger(__name__)
 MAX_LINES = 60  # Karten sind auf ca. 28 KB begrenzt; Alarme sind kurz, Lagebericht wird notfalls gekürzt
 
 Opener = Callable[..., Any]
+
+REASON_MAX = 200  # Zeichen der Begründung aus der Antwort, damit Log und Dashboard lesbar bleiben
+_SIG = re.compile(r"sig=[^&\s'\"]*")
+
+
+def _reason(exc: urllib.error.HTTPError) -> str:
+    """Begründung aus der Antwort (Workflows: {"error": {"code", "message"}}), einzeilig und gekürzt."""
+    try:
+        raw = exc.read(64_000).decode("utf-8", errors="replace")
+    except Exception:  # Antworttext ist nur Zusatzinfo; fehlt er, bleibt es beim Status
+        return ""
+    try:
+        err = json.loads(raw).get("error")
+        text = f"{err.get('code', '')}: {err.get('message', '')}" if isinstance(err, dict) else str(err)
+    except (ValueError, AttributeError):
+        text = raw
+    text = " ".join(text.split())
+    return text[:REASON_MAX] + ("…" if len(text) > REASON_MAX else "")
 
 
 def card(title: str, body: str) -> dict[str, Any]:
@@ -56,7 +76,10 @@ def send_teams(url: str, title: str, body: str, opener: Opener = urllib.request.
         with opener(req, timeout=30) as resp:
             status = resp.getcode()
     except Exception as exc:  # Meldung ohne die geheime Adresse weitergeben (auch nicht als Ursache)
-        raise OSError(f"{type(exc).__name__}: {str(exc).replace(url, '(Webhook-Adresse)')}") from None
+        text = f"{type(exc).__name__}: {exc}"
+        if isinstance(exc, urllib.error.HTTPError) and (reason := _reason(exc)):
+            text += f" – {reason}"
+        raise OSError(_SIG.sub("sig=(geheim)", text.replace(url, "(Webhook-Adresse)"))) from None
     if not 200 <= status < 300:
         raise OSError(f"Teams antwortet mit HTTP {status}")
     log.info("Teams-Nachricht gesendet: %s", title)
