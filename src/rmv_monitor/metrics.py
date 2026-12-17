@@ -251,6 +251,11 @@ class StopRun:
     with_rt: int
     cancelled: int
 
+    @property
+    def rt_share(self) -> float | None:
+        """Anteil der (nicht ausgefallenen) Abfahrten mit Prognose; None ohne Abfahrten."""
+        return self.with_rt / self.departures if self.departures else None
+
 
 def stop_runs(conn: sqlite3.Connection, since: datetime) -> dict[str, list[StopRun]]:
     """Je abgefragter Haltestelle (stop_id) ihre Messungen seit `since`, älteste zuerst."""

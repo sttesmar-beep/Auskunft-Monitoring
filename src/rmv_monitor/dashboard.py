@@ -6,7 +6,9 @@ Haltestellenliste (stops.py) und die Einstellungen (settings.py); Messdaten lies
 
 from __future__ import annotations
 
+import html
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
@@ -35,40 +37,125 @@ def _rows(rows: list[metrics.QuoteRow], key_title: str) -> list[dict[str, Any]]:
     ]
 
 
-def stop_lights(
+@dataclass(frozen=True)
+class StopLight:
+    """Zustand einer aktiven Haltestelle nach ihrer letzten Messung (Tabelle und Kacheln)."""
+
+    name: str
+    status: str  # Schlüssel aus metrics.STATUS_LABELS oder "pending" (wird eingerichtet)
+    last: datetime | None
+    departures: int | None
+    with_rt: int | None
+    share: float | None  # Anteil mit Prognose (Füllstand)
+    hint: str
+
+
+def stop_light_data(
     conn: sqlite3.Connection, entries: list[stops.StopEntry], tz: tzinfo, now: datetime
-) -> list[dict[str, Any]]:
-    """Ampel je aktiver Haltestelle nach ihrer letzten Messung (24 h), Reihenfolge wie Haltestellenliste."""
+) -> list[StopLight]:
+    """Je aktiver Haltestelle der Zustand nach der letzten Messung (24 h), Reihenfolge wie die Liste."""
     runs = metrics.stop_runs(conn, now - timedelta(days=1))
-    rows: list[dict[str, Any]] = []
+    out: list[StopLight] = []
     for e in entries:
         if not e.active:
             continue
         if e.hafas_id is None:
-            rows.append(
-                {
-                    "Status": metrics.PENDING_LABEL,
-                    "Haltestelle": e.name,
-                    "Letzte Messung": "",
-                    "Abfahrten": None,
-                    "mit Echtzeit": None,
-                    "Hinweis": e.note or "HAFAS-ID wird bei der nächsten Messung ermittelt",
-                }
-            )
+            hint = e.note or "HAFAS-ID wird bei der nächsten Messung ermittelt"
+            out.append(StopLight(e.name, "pending", None, None, None, None, hint))
             continue
         stop_runs = runs.get(e.hafas_id) or []
         last = stop_runs[-1] if stop_runs else None
-        rows.append(
-            {
-                "Status": metrics.STATUS_LABELS[metrics.stop_status(last)],
-                "Haltestelle": e.name,
-                "Letzte Messung": last.run_ts.astimezone(tz).strftime("%d.%m. %H:%M") if last else "",
-                "Abfahrten": last.departures if last else None,
-                "mit Echtzeit": last.with_rt if last else None,
-                "Hinweis": (last.error if last and last.error else e.note),
-            }
+        out.append(
+            StopLight(
+                name=e.name,
+                status=metrics.stop_status(last),
+                last=last.run_ts.astimezone(tz) if last else None,
+                departures=last.departures if last else None,
+                with_rt=last.with_rt if last else None,
+                share=last.rt_share if last else None,
+                hint=(last.error if last and last.error else e.note) or "",
+            )
         )
-    return rows
+    return out
+
+
+def stop_lights(
+    conn: sqlite3.Connection, entries: list[stops.StopEntry], tz: tzinfo, now: datetime
+) -> list[dict[str, Any]]:
+    """Ampel als Tabelle (Seite Haltestellen); fehlende Werte als „–“ statt „None“."""
+    return [
+        {
+            "Status": metrics.PENDING_LABEL if x.status == "pending" else metrics.STATUS_LABELS[x.status],
+            "Haltestelle": x.name,
+            "Letzte Messung": x.last.strftime("%d.%m. %H:%M") if x.last else "",
+            "Abfahrten": "–" if x.departures is None else x.departures,
+            "mit Echtzeit": "–" if x.with_rt is None else x.with_rt,
+            "Hinweis": x.hint,
+        }
+        for x in stop_light_data(conn, entries, tz, now)
+    ]
+
+
+# Sechseck-Kacheln: Farbe = Status (metrics.stop_status), Füllstand von unten = Anteil mit Prognose.
+# Farben mit weißer Schrift und Schatten: lesbar im hellen und im dunklen Design.
+_HEX_CSS = (
+    "<style>"
+    ".hex-wabe{overflow-x:auto;padding:4px 0 18px 0}"
+    ".hex-row{display:flex;gap:6px;width:max-content}"
+    ".hex-row:nth-child(even){margin-left:83px}"  # halbe Kachel + halber Abstand: Spitzen greifen ineinander
+    ".hex-row+.hex-row{margin-top:-40px}"
+    ".hex{width:160px;height:184px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);"
+    "display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;"
+    "padding:40px 22px;box-sizing:border-box;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.85);"
+    "font-size:12px;line-height:1.25;"
+    "background:linear-gradient(to top,var(--full) var(--fill),var(--empty) var(--fill))}"
+    ".hex b{font-size:13px;margin-bottom:4px;word-break:break-word}"
+    ".hex small{opacity:.9}"
+    ".hex-ok{--full:#1f9d48;--empty:#14532d}"
+    ".hex-no_rt{--full:#c62828;--empty:#c62828}"
+    ".hex-no_departures,.hex-failed,.hex-no_data{--full:#6b7280;--empty:#6b7280}"
+    ".hex-pending{--full:#4b5563;--empty:#4b5563;opacity:.75}"
+    "</style>"
+)
+HEX_PER_ROW = 5  # Kacheln je Wabenreihe (jede zweite Reihe versetzt)
+_HEX_TEXT = {
+    "no_rt": "keine Prognose",
+    "no_departures": "keine Abfahrten",
+    "failed": "Messung gestört",
+    "no_data": "noch keine Messung",
+    "pending": "⏳ wird eingerichtet",
+}
+
+
+def hex_tiles(lights: list[StopLight]) -> str:
+    """HTML der Kacheln (eine Zeile, ohne Leerzeilen – sonst macht Markdown Code-Blöcke daraus)."""
+    if not lights:
+        return ""
+    tiles = []
+    for x in lights:
+        fill = 100 if x.status != "ok" else round((x.share or 0) * 100)
+        lines = [f"<b>{html.escape(x.name)}</b>"]
+        if x.status in ("ok", "no_rt") and x.departures is not None:
+            pct = round((x.share or 0) * 100)
+            lines.append(f"{x.with_rt} / {x.departures} mit Prognose")
+            lines.append(f"<b>{pct}&nbsp;%</b>")
+        else:
+            lines.append(_HEX_TEXT.get(x.status, ""))
+        if x.last:
+            lines.append(f"<small>{x.last:%H:%M}</small>")
+        title = html.escape(" – ".join(t for t in (x.name, x.hint) if t), quote=True)
+        tiles.append(
+            f'<div class="hex hex-{x.status}" style="--fill:{fill}%" title="{title}">'
+            + "<br>".join(lines)
+            + "</div>"
+        )
+    rows = ["".join(tiles[i : i + HEX_PER_ROW]) for i in range(0, len(tiles), HEX_PER_ROW)]
+    return (
+        _HEX_CSS
+        + '<div class="hex-wabe">'
+        + "".join(f'<div class="hex-row">{r}</div>' for r in rows)
+        + "</div>"
+    )
 
 
 def _flash(kind: str, text: str) -> None:
@@ -568,20 +655,21 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
         ]
         active = alerts.active_alerts(conn)
         history_rows = alerts.recent_alerts(conn, datetime.now(tz) - timedelta(days=7))
-        lights = stop_lights(conn, entries, tz, datetime.now(tz))
+        lights = stop_light_data(conn, entries, tz, datetime.now(tz))
         runs = metrics.recent_runs(conn, datetime.now(tz) - timedelta(hours=24))
         last = db.last_run_ts(conn)
 
     st.subheader("Echtzeit je Haltestelle (letzte Messung)")
     if lights:
-        st.dataframe(lights, hide_index=True, use_container_width=True)
+        st.markdown(hex_tiles(lights), unsafe_allow_html=True)  # Namen in hex_tiles maskiert
     else:
         st.info("Keine aktive Haltestelle – auf der Seite „Haltestellen“ (links) eine hinzufügen.")
     if len(lights) == 1:
         st.warning(report.coverage_warning(1))
     st.caption(
-        "🟢 mindestens eine Abfahrt mit Prognose · 🔴 Abfahrten, aber keine einzige Prognose · "
-        "⚪ keine Aussage möglich. Gezählt wird die ganze Tafel."
+        "🟢 mindestens eine Abfahrt mit Prognose (Füllstand = Anteil mit Prognose) · 🔴 Abfahrten, aber "
+        "keine einzige Prognose · ⚪ keine Aussage möglich. Gezählt wird die ganze Tafel. Details: Maus auf "
+        "die Kachel bzw. Seite „Haltestellen“."
     )
 
     total = metrics.overall(states)

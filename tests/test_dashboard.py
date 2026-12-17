@@ -59,8 +59,8 @@ def test_stop_lights_rows(conn: sqlite3.Connection) -> None:
         ("Ä-Halt 'eins'", "🔴 keine Echtzeit", 3, 0),
         ("B 50%_;", "🟢 Echtzeit", 2, 1),
         ("C-Halt", "⚪ Messung gestört", 0, 0),
-        ("D-Halt", "⚪ noch keine Messung", None, None),
-        ("Neu Halt", "⏳ wird eingerichtet", None, None),
+        ("D-Halt", "⚪ noch keine Messung", "–", "–"),  # nicht „None“
+        ("Neu Halt", "⏳ wird eingerichtet", "–", "–"),
     ]
     assert rows[0]["Letzte Messung"] == "16.12. 14:50"
     assert rows[2]["Hinweis"] == "Timeout"
@@ -89,9 +89,9 @@ def test_dashboard_shows_lights(cfg: Config, conn: sqlite3.Connection) -> None:
     _save(conn, stop.id, now - timedelta(minutes=2), [None, None])
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, at.exception
-    table = _table_with(at, "Status")
-    assert list(table["Haltestelle"]) == [stop.name]
-    assert list(table["Status"]) == ["🔴 keine Echtzeit"]
+    tiles = [m.value for m in at.markdown if "hex-wabe" in m.value]
+    assert len(tiles) == 1 and stop.name in tiles[0] and "hex-no_rt" in tiles[0]
+    assert "0 / 2" in tiles[0]
     assert any("mindestens 2" in w.value for w in at.warning)  # nur 1 aktive Haltestelle
 
 
@@ -102,7 +102,7 @@ def test_dashboard_without_database_creates_it(cfg: Config) -> None:
     assert not path.exists()
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, at.exception
-    assert list(_table_with(at, "Status")["Status"]) == ["⚪ noch keine Messung"]
+    assert any("hex-no_data" in m.value for m in at.markdown)
     assert path.exists()
 
 

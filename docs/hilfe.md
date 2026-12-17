@@ -54,9 +54,12 @@ um 06:30 kommt ein **Lagebericht** per Mail (Messungen, Quote, Haltestellen, akt
 Speicher). Bleibt der Lagebericht aus, ist der Server oder der Mailversand gestört. Details: `docs/betrieb.md`.
 
 ## Dashboard
-Oben die **Ampel je Haltestelle** nach der letzten Messung: 🟢 mindestens eine Prognose auf der Tafel,
-🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle, noch keine Messung).
-Neue Haltestellen bekommen „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
+Oben die **Wabe**: eine Sechseck-Kachel je Haltestelle nach der letzten Messung. Farbe: 🟢 mindestens eine
+Prognose auf der Tafel, 🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle,
+noch keine Messung). Bei Grün zeigt der **Füllstand** von unten den Anteil der Abfahrten mit Prognose (hell = mit
+Prognose, dunkel = ohne). Maus auf die Kachel zeigt Hinweise (z. B. Fehlertext); die Tabelle mit allen Details
+steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen „⏳ wird eingerichtet“, bis der Collector ihre
+HAFAS-ID ermittelt hat.
 Zeitraum und abgefragte Haltestellen links wählen. Tabellen sind nach Quote sortiert, schlechteste zuerst.
 „Messungen 24 h“ zeigt, ob der Abruf funktioniert (Quelle `net` = HAFAS-Daten, `dom` = Textauswertung).
 
