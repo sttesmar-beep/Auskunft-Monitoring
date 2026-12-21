@@ -553,3 +553,101 @@ def group_lights(
         status = "ok" if with_rt else "no_rt" if trips else "no_data"
         out.append(GroupLight(key, status, trips, with_rt, tuple(states)))
     return sorted(out, key=lambda g: order(g.key) if order else (g.key.casefold(), g.key))
+
+
+# Abdeckung (Seite „Abdeckung“): Wie gut erfassen die abgefragten Haltestellen Betreiber und ITCS-Systeme?
+THIN_MIN_STOPS = 2  # „dünn“: an weniger Haltestellen gesehen …
+THIN_MIN_TRIPS_PER_DAY = 30.0  # … oder weniger Fahrten je Tag
+COVERAGE_DAYS = (1, 7, 14)
+
+
+@dataclass(frozen=True)
+class CoverageRow:
+    """Abdeckung eines Betreibers oder ITCS-Systems im Zeitraum."""
+
+    key: str
+    stops: tuple[str, ...]  # abgefragte Haltestellen (HAFAS-ID), an denen er vorkam
+    quote: QuoteRow
+    per_day: float  # Fahrten je Tag (mit Ausfällen)
+    hours: int  # Stunden des Tages (Sollzeit), in denen er vorkam (0–24)
+    last_seen: datetime | None
+
+    def thin(self, min_stops: int = THIN_MIN_STOPS, min_per_day: float = THIN_MIN_TRIPS_PER_DAY) -> bool:
+        return len(self.stops) < min_stops or self.per_day < min_per_day
+
+
+def coverage_by(
+    states: Iterable[TripState],
+    days: float,
+    tz: ZoneInfo,
+    keys: Callable[[TripState], Iterable[str]],
+) -> list[CoverageRow]:
+    """Abdeckung je Schlüssel; `keys` liefert je Fahrt keinen, einen oder mehrere Schlüssel (ITCS: ein
+    Betreiber kann zu mehreren Systemen gehören und zählt dann bei jedem). Sortiert nach Schlüssel."""
+    groups: dict[str, list[TripState]] = defaultdict(list)
+    for s in states:
+        for key in keys(s):
+            groups[key].append(s)
+    out = []
+    for key in sorted(groups, key=lambda k: (k.casefold(), k)):
+        items = groups[key]
+        out.append(
+            CoverageRow(
+                key=key,
+                stops=tuple(sorted({s.stop_id for s in items})),
+                quote=summarize(key, items),
+                per_day=len(items) / days if days > 0 else 0.0,
+                hours=len({s.planned.astimezone(tz).hour for s in items}),
+                last_seen=max(s.planned for s in items),
+            )
+        )
+    return out
+
+
+def operator_coverage(states: Iterable[TripState], days: float, tz: ZoneInfo) -> list[CoverageRow]:
+    key_fn = DIMENSIONS["operator"]
+    return coverage_by(states, days, tz, lambda s: (key_fn(s),))
+
+
+@dataclass(frozen=True)
+class StopCoverage:
+    """Beitrag einer abgefragten Haltestelle zur Abdeckung der Betreiber."""
+
+    stop_id: str
+    operators: tuple[str, ...]
+    quote: QuoteRow
+    per_day: float
+    only_here: tuple[str, ...]  # Betreiber, die nur hier vorkamen (Haltestelle unverzichtbar)
+    covered_by: tuple[str, ...]  # andere Haltestellen, die jede für sich alle Betreiber von hier erfassen
+
+
+def stop_coverage(states: Iterable[TripState], days: float, stop_ids: Iterable[str]) -> list[StopCoverage]:
+    """Je abgefragter Haltestelle (auch ohne Fahrten): Betreiber, die nur hier vorkommen, und Haltestellen,
+    die dieselben Betreiber vollständig abdecken (Kandidat zum Einsparen). Sortiert nach HAFAS-ID."""
+    key_fn = DIMENSIONS["operator"]
+    per_stop: dict[str, list[TripState]] = defaultdict(list)
+    for s in states:
+        per_stop[s.stop_id].append(s)
+    ops_at = {sid: {key_fn(s) for s in items} for sid, items in per_stop.items()}
+    where: dict[str, set[str]] = defaultdict(set)
+    for sid, ops in ops_at.items():
+        for op in ops:
+            where[op].add(sid)
+    out = []
+    for sid in sorted(set(stop_ids) | set(per_stop)):
+        ops = ops_at.get(sid, set())
+        items = per_stop.get(sid, [])
+        others = sorted(o for o, o_ops in ops_at.items() if o != sid and ops and ops <= o_ops)
+        out.append(
+            StopCoverage(
+                stop_id=sid,
+                operators=tuple(sorted(ops, key=lambda k: (k.casefold(), k))),
+                quote=summarize(sid, items),
+                per_day=len(items) / days if days > 0 else 0.0,
+                only_here=tuple(
+                    sorted((op for op in ops if where[op] == {sid}), key=lambda k: (k.casefold(), k))
+                ),
+                covered_by=tuple(others),
+            )
+        )
+    return out

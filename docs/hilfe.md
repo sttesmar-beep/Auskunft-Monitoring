@@ -136,6 +136,20 @@ Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen 
 - Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
   Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
+## Abdeckung
+Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`): Wie gut erfassen die abgefragten Haltestellen die
+Betreiber und ITCS-Systeme? Zeitraum 1, 7 oder 14 Tage (Standard 7). **Dünn** = an weniger als 2 Haltestellen
+oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Betreiber zählen nur mit Haken.
+- **Optimieren:** (1) dünn abgedeckte Betreiber, rms-RBL zuerst – hier hilft eine weitere Haltestelle;
+  (2) Haltestellen **ohne eigenen Beitrag** (alle ihre Betreiber erfasst eine andere Haltestelle vollständig)
+  mit der Messzeit, die Weglassen sparen würde; (3) **unverzichtbare** Haltestellen (einziger Messpunkt für
+  mindestens einen Betreiber).
+- **Betreiber / ITCS / Haltestellen:** Tabellen mit Haltestellen, Fahrten je Tag, Echtzeitquote, Stunden mit
+  Fahrten, zuletzt gesehen; sortierbar per Klick auf die Spalte, Download als CSV über das Symbol oben rechts.
+  Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.
+- **Nie gemessen:** Betreiber aus der ITCS-Zuordnung, die im Zeitraum an keiner Haltestelle vorkamen.
+Zahlen aus `metrics.py` (dieselben Fahrten und Quoten wie in der Übersicht).
+
 ## Betreiber & ITCS verwalten
 Seite **„Betreiber & ITCS verwalten“** (direkt: `…/rmv-monitor?seite=betreiber`):
 - **Betreiber ausblenden** (z. B. ohne RBL, für uns uninteressant): Betreiber auswählen, Grund eintragen. Er

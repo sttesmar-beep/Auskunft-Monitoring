@@ -23,6 +23,7 @@ from rmv_monitor import (
     alarm_page,
     alerts,
     config,
+    coverage_page,
     db,
     metrics,
     operator_page,
@@ -654,6 +655,7 @@ PAGES = {
     "uebersicht": "Übersicht",
     "betreiber-wabe": "Betreiber",
     "itcs": "ITCS",
+    "abdeckung": "Abdeckung",
     "haltestellen": "Haltestellen",
     "betreiber": "Betreiber & ITCS verwalten",
     "alarme": "Alarme & Benachrichtigung",
@@ -746,6 +748,10 @@ def main() -> None:
             return
         if page == "betreiber":
             operator_page.render(conn, datetime.now(tz), tz)
+            return
+        if page == "abdeckung":
+            eff, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
+            coverage_page.render(conn, eff, stops.list_stops(conn), datetime.now(tz))
             return
         cfg, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
         entries = stops.list_stops(conn)

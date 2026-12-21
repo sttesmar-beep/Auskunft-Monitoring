@@ -448,6 +448,7 @@ def test_dashboard_pages_in_sidebar(cfg: Config) -> None:
         "Übersicht",
         "Betreiber",
         "ITCS",
+        "Abdeckung",
         "Haltestellen",
         "Betreiber & ITCS verwalten",
         "Alarme & Benachrichtigung",
