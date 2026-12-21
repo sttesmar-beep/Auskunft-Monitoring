@@ -307,13 +307,14 @@ def cmd_timetable(args: argparse.Namespace) -> int:
     with db.opened(path) as conn:
         gtfs.store(conn, rows, info, source, now)
     log.info(
-        "Fahrplan übernommen: Stichtag %s, gültig %s bis %s, %d von %d Haltestellen im RMV-Gebiet, "
-        "%d Abfahrten, %d Fahrplan-Betreiber, %d Linien",
+        "Fahrplan übernommen: Stichtag %s, gültig %s bis %s, %d von %d Haltestellen im RMV-Gebiet "
+        "(%d davon über Koordinaten), %d Abfahrten, %d Fahrplan-Betreiber, %d Linien",
         info.day.strftime("%d.%m.%Y"),
         info.valid_from.strftime("%d.%m.%Y") if info.valid_from else "?",
         info.valid_to.strftime("%d.%m.%Y") if info.valid_to else "?",
         info.stops_area,
         info.stops_total,
+        info.stops_area_coord,
         info.departures,
         len({r.agency for r in rows}),
         len({(r.agency, r.line) for r in rows}),

@@ -2,7 +2,8 @@
 
 Eingelesen wird nur, was die Quote braucht: Abfahrten je Fahrplan-Betreiber (agency), Linie und Kreis an einem
 Stichtag (Mittwoch), im RMV-Gebiet. Den Kreis liefert die Haltestellen-ID (DHID „de:06411:…“, Kreisschlüssel
-an zweiter Stelle). Ergebnis in der Datenbank (Tabellen gtfs_volume, gtfs_meta); die Zip-Datei wird danach
+an zweiter Stelle); ohne DHID (gtfs.de: eigene Kurz-IDs) die Koordinaten über die Kreisgrenzen
+(`districts.py`). Ergebnis in der Datenbank (Tabellen gtfs_volume, gtfs_meta); die Zip-Datei wird danach
 gelöscht. Befehl: `rmv-monitor fahrplan` (monatlich, siehe docs/betrieb.md). Nur Standardbibliothek.
 
 Gezählt wird, was ein Kunde auf einer Abfahrtstafel sieht: jeder Halt einer Fahrt außer dem letzten (Ankunft)
@@ -28,22 +29,25 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from rmv_monitor.db import from_db_ts, to_db_ts
+from rmv_monitor.districts import DistrictLocator, default_locator, parse_coord
 
 log = logging.getLogger(__name__)
 
 DEFAULT_URL = "https://download.gtfs.de/germany/free/latest.zip"
 MAX_DOWNLOAD_BYTES = 3 * 1024**3
-MIN_DHID_SHARE = 0.5  # weniger Haltestellen mit Kreisschlüssel -> Format passt nicht, nichts übernehmen
+MIN_LOCATED_SHARE = 0.5  # weniger Haltestellen mit Kreisschlüssel/Koordinaten -> Format passt nicht
 STICHTAG_WEEKDAY = 2  # Mittwoch: gewöhnlicher Werktag
 LOG_MAPPING = "fahrplan.zuordnung"
 IGNORE = ""  # Zuordnung „nicht zählen“ (z. B. Fernverkehr, Schiffe)
 
 # RMV-Verbundgebiet: kreisfreie Städte und Landkreise in Hessen (amtlicher Gemeindeschlüssel, 5 Stellen).
+# Bei Änderung auch die Grenzen neu erzeugen (tools/kreisgrenzen.py); Test prüft, dass beide passen.
 DISTRICTS: dict[str, str] = {
     "06411": "Darmstadt",
     "06412": "Frankfurt am Main",
     "06413": "Offenbach am Main",
     "06414": "Wiesbaden",
+    "06415": "Hanau",  # kreisfrei seit 2026 (vorher Main-Kinzig-Kreis); DHID bleiben oft de:06435:…
     "06431": "Kreis Bergstraße",
     "06432": "Landkreis Darmstadt-Dieburg",
     "06433": "Kreis Groß-Gerau",
@@ -84,9 +88,11 @@ class FeedInfo:
     valid_to: date | None
     stops_total: int
     stops_dhid: int  # Haltestellen mit Kreisschlüssel in der ID
-    stops_area: int  # davon im RMV-Gebiet
+    stops_area: int  # davon im RMV-Gebiet (per Kreisschlüssel oder Koordinaten)
     departures: int
     warnings: tuple[str, ...] = ()
+    stops_coord: int = 0  # Haltestellen ohne Kreisschlüssel, aber mit Koordinaten
+    stops_area_coord: int = 0  # davon im RMV-Gebiet (Kreis über die Grenzen bestimmt)
 
 
 def district_of(stop_id: str) -> str | None:
@@ -203,9 +209,16 @@ def _services(
 
 
 def read_feed(
-    path: Path, today: date, day: date | None = None, districts: dict[str, str] | None = None
+    path: Path,
+    today: date,
+    day: date | None = None,
+    districts: dict[str, str] | None = None,
+    locator: DistrictLocator | None = None,
 ) -> tuple[list[Volume], FeedInfo]:
-    """Abfahrten im Gebiet am Stichtag je (Betreiber, Linie, Kreis), sortiert; sonst FeedError."""
+    """Abfahrten im Gebiet am Stichtag je (Betreiber, Linie, Kreis), sortiert; sonst FeedError.
+
+    Kreis je Haltestelle: aus der DHID, sonst aus den Koordinaten (locator, Standard: mitgelieferte Grenzen).
+    """
     area = DISTRICTS if districts is None else districts
     try:
         zf = zipfile.ZipFile(path)
@@ -218,23 +231,35 @@ def read_feed(
         single = next(iter(agencies.values())) if len(agencies) == 1 else ""
 
         stop_district: dict[str, str] = {}
-        total = with_dhid = 0
+        total = with_dhid = with_coord = area_coord = 0
         samples: list[str] = []
         for r in _rows(zf, "stops.txt"):
             sid = r.get("stop_id", "").strip()
             total += 1
             code = district_of(sid)
-            if code is None:
-                if len(samples) < 5:
-                    samples.append(sid)
-                continue
-            with_dhid += 1
+            if code is not None:
+                with_dhid += 1
+            else:
+                coord = parse_coord(r.get("stop_lat", ""), r.get("stop_lon", ""))
+                if coord is None:
+                    if len(samples) < 5:
+                        samples.append(sid)
+                    continue
+                with_coord += 1
+                if locator is None:
+                    locator = default_locator()
+                code = locator.locate(*coord)
+                if code is None:
+                    continue
+                if code in area:
+                    area_coord += 1
             if code in area:
                 stop_district[sid] = code
-        if not total or with_dhid / total < MIN_DHID_SHARE:
+        if not total or (with_dhid + with_coord) / total < MIN_LOCATED_SHARE:
             raise FeedError(
-                f"Nur {with_dhid} von {total} Haltestellen-IDs mit Kreisschlüssel (de:XXXXX:…) – Format "
-                f"unbekannt, nichts übernommen. Beispiele: {', '.join(samples) or '–'}"
+                f"Nur {with_dhid + with_coord} von {total} Haltestellen mit Kreisschlüssel (de:XXXXX:…) "
+                f"oder Koordinaten – Format unbekannt, nichts übernommen. "
+                f"Beispiele: {', '.join(samples) or '–'}"
             )
 
         active, day, valid_from, valid_to = _services(zf, today, day)
@@ -276,6 +301,8 @@ def read_feed(
         stops_area=len(stop_district),
         departures=sum(v.departures for v in out),
         warnings=tuple(warnings),
+        stops_coord=with_coord,
+        stops_area_coord=area_coord,
     )
     return out, info
 

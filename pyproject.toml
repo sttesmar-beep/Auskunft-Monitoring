@@ -48,7 +48,7 @@ ignore = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "tools/waechter.py"]
+files = ["src", "tests", "tools/waechter.py", "tools/kreisgrenzen.py"]
 
 [[tool.mypy.overrides]]
 module = ["streamlit.*", "altair.*"]

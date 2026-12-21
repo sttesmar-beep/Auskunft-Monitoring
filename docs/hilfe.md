@@ -149,7 +149,8 @@ oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Be
   Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.
 - **Nie gemessen:** Betreiber aus der ITCS-Zuordnung, die im Zeitraum an keiner Haltestelle vorkamen.
 - **RMV-Gebiet (Abdeckungsquote):** Welcher Anteil **aller Abfahrten im RMV-Gebiet** laut Soll-Fahrplan
-  (DELFI, ein Werktag, 4 kreisfreie Städte und 16 Landkreise in Hessen) ist erfasst?
+  (DELFI, ein Werktag, 5 kreisfreie Städte und 16 Landkreise in Hessen; Haltestellen über ihre Lage
+  den Kreisen zugeordnet, Grenzen © GeoBasis-DE / BKG) ist erfasst?
   - **Betreiber gemessen** = der Betreiber kam im Zeitraum an einer unserer Haltestellen vor. Ein Betreiber
     nutzt in seinem Gebiet in der Regel ein ITCS; seine Echtzeitquote ist damit auch für Fahrten bekannt, an
     deren Haltestellen wir nicht messen. Das ist die Hauptzahl.

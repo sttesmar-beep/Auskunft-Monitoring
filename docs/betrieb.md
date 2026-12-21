@@ -167,6 +167,8 @@ Die Seite „Abdeckung“, Reiter **„RMV-Gebiet“**, braucht als Grundgesamth
 gtfs.de, ganz Deutschland, einige hundert MB). Der Befehl lädt ihn, zählt die Abfahrten im RMV-Gebiet an einem
 Werktag (nächster Mittwoch) je Fahrplan-Betreiber, Linie und Kreis, speichert nur diese Zahlen und löscht die
 Datei wieder. Läuft der Befehl in einen Fehler (z. B. unbekanntes Format), bleibt der alte Stand erhalten.
+Den Kreis einer Haltestelle bestimmt er über die Koordinaten und die mitgelieferten Kreisgrenzen
+(gtfs.de hat keine amtlichen Haltestellen-IDs); Dauer etwa 1 Minute, Arbeitsspeicher gut 100 MB.
 
 Freien Platz prüfen (mindestens 1 GB frei):
 ```bash
@@ -176,15 +178,19 @@ Einlesen (einmal jetzt, danach monatlich; läuft einige Minuten mit niedriger Pr
 ```bash
 cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor fahrplan
 ```
-Erfolg: letzte Zeile „Fahrplan übernommen: Stichtag …, … Abfahrten, … Fahrplan-Betreiber, … Linien“.
-Bricht er mit „Nur … von … Haltestellen-IDs mit Kreisschlüssel“ ab, hat die Datei ein anderes Format als erwartet –
-Ausgabe an die Entwicklung geben. Monatlich automatisch (am 2. des Monats um 03:17, Protokoll in
+Erfolg: letzte Zeile „Fahrplan übernommen: Stichtag …, … von … Haltestellen im RMV-Gebiet …, … Abfahrten, …
+Fahrplan-Betreiber, … Linien“ (Probe am 21.12.2026: 30715 von 693902 Haltestellen, 889465 Abfahrten, 67
+Betreiber, 1140 Linien). Bricht er mit „Nur … von … Haltestellen mit Kreisschlüssel … oder Koordinaten“ ab, hat
+die Datei ein anderes Format als erwartet – Ausgabe an die Entwicklung geben. Monatlich automatisch (am 2. des Monats um 03:17, Protokoll in
 `/var/log/rmv-monitor-fahrplan.log`):
 ```bash
 echo '17 3 2 * * root cd /opt/rmv-monitor && docker compose run --rm collector nice -n 19 rmv-monitor fahrplan >> /var/log/rmv-monitor-fahrplan.log 2>&1' | sudo tee /etc/cron.d/rmv-monitor-fahrplan
 ```
 Danach auf der Seite „Abdeckung“ → „RMV-Gebiet“ → „Fahrplan-Betreiber“ nachsehen, welche Betreiber „keine“
 Zuordnung haben (Name im Fahrplan anders als in der Auskunft), und sie im Reiter „Zuordnung“ nachtragen.
+
+Kreisgrenzen (`src/rmv_monitor/data/districts_rmv.json`, © GeoBasis-DE / BKG, dl-de/by-2-0) liegen im
+Repository; neu erzeugen nur bei Gebietsreformen (Anleitung im Kopf von `tools/kreisgrenzen.py`).
 
 ## Update
 Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten

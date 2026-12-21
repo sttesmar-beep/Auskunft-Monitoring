@@ -24,6 +24,12 @@ AG_OEL = "Ölmühle, Verkehr & Co. KG"  # Komma, &, Rechtsform
 AG_FERN = "DB Fernverkehr AG"
 AG_NONE = "Niemand Bus"
 FRA, GI, KS = "de:06412:10:1:2", "de:06531:7", "de:06611:1"  # Frankfurt, Gießen, Kassel (nicht RMV)
+# Wie gtfs.de: eigene Kurz-IDs, Kreis nur über Koordinaten (Frankfurt Hbf, Gießen Bf, Kassel Hbf)
+SHORT = {
+    FRA: ("ecv0", "50.1071", "8.6625"),
+    GI: ("1sm7", " 50.5797 ", "8.6617"),
+    KS: ("2360", "51.3133", "9.4893"),
+}
 
 
 def _csv(rows: list[list[str]]) -> str:
@@ -32,7 +38,14 @@ def _csv(rows: list[list[str]]) -> str:
     return buf.getvalue()
 
 
-def make_feed(path: Path, *, dhid: bool = True, frequencies: bool = False, sorted_times: bool = True) -> Path:
+def make_feed(
+    path: Path,
+    *,
+    dhid: bool = True,
+    frequencies: bool = False,
+    sorted_times: bool = True,
+    short: bool = False,
+) -> Path:
     stops = [[FRA, "Frankfurt"], [GI, "Gießen"], [KS, "Kassel"], ["123456", "ohne DHID"]]
     if not dhid:
         stops = [[str(i), f"Halt {i}"] for i in range(5)] + [[FRA, "Frankfurt"]]
@@ -66,6 +79,12 @@ def make_feed(path: Path, *, dhid: bool = True, frequencies: bool = False, sorte
     ]
     if not sorted_times:
         times = times[1:] + times[:1]
+    stop_header = ["stop_id", "stop_name"]
+    if short:  # gtfs.de: Kurz-IDs mit Koordinaten; gemein: leere Koordinaten, Komma statt Punkt
+        stop_header = ["stop_id", "stop_name", "stop_lat", "stop_lon"]
+        stops = [[i, n, la, lo] for i, la, lo in SHORT.values() for n in ['Halt, "gemein"']]
+        stops += [["amui", "ohne Koordinaten", "", ""], ["eitg", "Komma", "50,1", "8,6"]]
+        times = [[t[0], t[1], t[2], SHORT[t[3]][0], t[4], t[5]] for t in times]
     files = {
         # BOM und Leerzeichen in der Kopfzeile
         "agency.txt": "\ufeff"
@@ -78,7 +97,7 @@ def make_feed(path: Path, *, dhid: bool = True, frequencies: bool = False, sorte
                 ["4", AG_NONE, "https://d", "Europe/Berlin"],
             ]
         ),
-        "stops.txt": _csv([["stop_id", "stop_name"], *stops]),
+        "stops.txt": _csv([stop_header, *stops]),
         "routes.txt": _csv(
             [
                 ["route_id", "agency_id", "route_short_name", "route_long_name", "route_type"],
@@ -157,6 +176,32 @@ def test_read_feed_counts_departures_seen_by_customers(tmp_path: Path) -> None:
         rows, key=lambda v: (v.agency.casefold(), v.line.casefold(), v.district, v.agency, v.line)
     )
     assert info.warnings == ()
+
+
+def test_read_feed_without_dhid_uses_coordinates(tmp_path: Path) -> None:
+    """gtfs.de (Server, 21.12.2026): 0 von 693902 IDs mit Kreisschlüssel -> Kreis über die Koordinaten."""
+    want, _ = gtfs.read_feed(make_feed(tmp_path / "dhid.zip"), TODAY)
+    rows, info = gtfs.read_feed(make_feed(tmp_path / "kurz.zip", short=True), TODAY)
+    assert rows == want  # gleiche Zählung wie mit DHID
+    assert (info.stops_total, info.stops_dhid, info.stops_coord) == (5, 0, 3)
+    assert (info.stops_area, info.stops_area_coord) == (2, 2)  # Kassel liegt außerhalb
+    _rows, info = gtfs.read_feed(tmp_path / "kurz.zip", TODAY, districts={"06531": "Gießen"})
+    assert (info.stops_area, info.stops_area_coord) == (1, 1)  # Frankfurt fällt aus dem Filter
+
+
+def test_dhid_wins_over_coordinates(tmp_path: Path) -> None:
+    path = tmp_path / "f.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("agency.txt", "agency_id,agency_name\n1,A\n")
+        # DHID Gießen, Koordinaten Frankfurt: die ID gilt; zweite Haltestelle nur mit Koordinaten (Hanau)
+        zf.writestr("stops.txt", f"stop_id,stop_lat,stop_lon\n{GI},50.1071,8.6625\nhan1,50.1213,8.9293\n")
+        zf.writestr("calendar.txt", "service_id,monday,start_date,end_date\nMO,1,20261201,20270131\n")
+        zf.writestr("routes.txt", "route_id,agency_id,route_short_name\nR,1,7\n")
+        zf.writestr("trips.txt", "route_id,service_id,trip_id\nR,MO,T\n")
+        zf.writestr("stop_times.txt", f"trip_id,stop_id\nT,{GI}\nT,han1\nT,{GI}\n")
+    rows, info = gtfs.read_feed(path, TODAY, day=date(2026, 12, 21))
+    assert [(v.district, v.departures) for v in rows] == [("06415", 1), ("06531", 1)]
+    assert (info.stops_dhid, info.stops_coord, info.stops_area_coord) == (1, 1, 1)
 
 
 def test_pick_day() -> None:
