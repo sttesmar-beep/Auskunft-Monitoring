@@ -1,6 +1,9 @@
 """Kennzahlen – an genau einer Stelle berechnet, von Dashboard und Alarmregeln gemeinsam genutzt.
 
 Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten.
+- Ausgeblendete Betreiber (operators.py) zählen nirgends mit – auch nicht in Alarmen. trip_states und
+  stop_runs filtern sie selbst (Standard); das Dashboard kann sie mit OpFilter wieder zeigen und nach
+  rms-RBL filtern.
 - Gezählt werden nur Beobachtungen, deren Sollzeit 0 … horizon_min Minuten nach der Messung liegt.
 - Je Fahrt (trip_id, Abfahrtsort, Sollzeit) zählt der **beste Zustand** über alle Messungen:
   Prognose jemals vorhanden → mit Echtzeit. Ausfall jemals gemeldet → ausgefallen (nicht im Nenner).
@@ -8,13 +11,16 @@ Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from rmv_monitor import operators
 from rmv_monitor.db import from_db_ts, to_db_ts
 
 UNKNOWN = "(unbekannt)"
@@ -55,6 +61,33 @@ class QuoteRow:
         return self.with_rt / self.eligible if self.eligible else None
 
 
+@dataclass(frozen=True)
+class OpFilter:
+    """Welche Betreiber zählen: `exclude` nie, `include` (falls gesetzt) nur diese."""
+
+    exclude: frozenset[str] = frozenset()
+    include: frozenset[str] | None = None
+
+    def keep(self, operator: str) -> bool:
+        return operator not in self.exclude and (self.include is None or operator in self.include)
+
+    def params(self) -> tuple[str, str | None, str | None]:
+        """Parameter für die SQL-Bedingung (NOT IN …, ? IS NULL OR IN …) als JSON-Listen."""
+        inc = None if self.include is None else json.dumps(sorted(self.include), ensure_ascii=False)
+        return json.dumps(sorted(self.exclude), ensure_ascii=False), inc, inc
+
+
+def default_filter(conn: sqlite3.Connection) -> OpFilter:
+    """Standard überall (Alarme, Lagebericht, Dashboard): ausgeblendete Betreiber weglassen."""
+    return OpFilter(exclude=operators.hidden_names(conn))
+
+
+def dashboard_filter(
+    view: operators.OperatorView, rms_filter: str = operators.RMS_ALL, show_hidden: bool = False
+) -> OpFilter:
+    return OpFilter(exclude=frozenset() if show_hidden else view.hidden, include=view.allowed(rms_filter))
+
+
 def line_label(line: str, operator: str) -> str:
     return f"{line} · {operator}" if operator else line
 
@@ -68,8 +101,14 @@ DIMENSIONS: dict[str, Callable[[TripState], str]] = {
 
 
 def trip_states(
-    conn: sqlite3.Connection, since: datetime, until: datetime, horizon_min: int
+    conn: sqlite3.Connection,
+    since: datetime,
+    until: datetime,
+    horizon_min: int,
+    ops: OpFilter | None = None,
 ) -> list[TripState]:
+    """Fahrten mit ihrem besten Zustand; ohne `ops` ohne ausgeblendete Betreiber."""
+    ops = default_filter(conn) if ops is None else ops
     rows = conn.execute(
         """
         SELECT trip_id, from_stop, planned,
@@ -81,10 +120,12 @@ def trip_states(
                MIN(source) AS source
         FROM departures
         WHERE run_ts >= ? AND run_ts < ? AND lead_min >= 0 AND lead_min <= ?
+          AND operator NOT IN (SELECT value FROM json_each(?))
+          AND (? IS NULL OR operator IN (SELECT value FROM json_each(?)))
         GROUP BY trip_id, from_stop, planned
         ORDER BY planned, trip_id, from_stop
         """,
-        (to_db_ts(since), to_db_ts(until), horizon_min),
+        (to_db_ts(since), to_db_ts(until), horizon_min, *ops.params()),
     ).fetchall()
     return [
         TripState(
@@ -187,15 +228,18 @@ def rt_streaks(
     """
     if dimension not in ("line", "operator"):
         raise ValueError(dimension)
+    ops = default_filter(conn)  # ausgeblendete Betreiber: kein Ausfall-Alarm
     rows = conn.execute(
         """
         SELECT run_ts, stop_id, trip_id, from_stop, planned, line, operator,
                CASE WHEN realtime IS NOT NULL THEN 1 ELSE 0 END AS rt
         FROM departures
         WHERE run_ts >= ? AND run_ts <= ? AND lead_min >= 0 AND lead_min <= ? AND cancelled = 0
+          AND operator NOT IN (SELECT value FROM json_each(?))
+          AND (? IS NULL OR operator IN (SELECT value FROM json_each(?)))
         ORDER BY run_ts, id
         """,
-        (to_db_ts(since), to_db_ts(until), horizon_min),
+        (to_db_ts(since), to_db_ts(until), horizon_min, *ops.params()),
     ).fetchall()
     last_rt: dict[str, datetime] = {}
     last_obs: dict[str, datetime] = {}
@@ -228,7 +272,8 @@ def known_lines(conn: sqlite3.Connection, since: datetime) -> list[str]:
         "SELECT DISTINCT line, operator FROM departures WHERE run_ts >= ? ORDER BY line, operator",
         (to_db_ts(since),),
     ).fetchall()
-    return sorted({line_label(r["line"], r["operator"]) for r in rows})
+    ops = default_filter(conn)
+    return sorted({line_label(r["line"], r["operator"]) for r in rows if ops.keep(r["operator"])})
 
 
 @dataclass(frozen=True)
@@ -278,8 +323,14 @@ class StopRun:
         return self.with_rt / self.departures if self.departures else None
 
 
-def stop_runs(conn: sqlite3.Connection, since: datetime) -> dict[str, list[StopRun]]:
-    """Je abgefragter Haltestelle (stop_id) ihre Messungen seit `since`, älteste zuerst."""
+def stop_runs(
+    conn: sqlite3.Connection, since: datetime, ops: OpFilter | None = None
+) -> dict[str, list[StopRun]]:
+    """Je abgefragter Haltestelle (stop_id) ihre Messungen seit `since`, älteste zuerst.
+
+    Abfahrten zählen ohne ausgeblendete Betreiber (bzw. nach `ops`); die Messung selbst bleibt.
+    """
+    ops = default_filter(conn) if ops is None else ops
     rows = conn.execute(
         """
         SELECT r.id, r.stop_id, r.run_ts, r.ok, r.error,
@@ -288,11 +339,13 @@ def stop_runs(conn: sqlite3.Connection, since: datetime) -> dict[str, list[StopR
                    AS with_rt,
                COALESCE(SUM(CASE WHEN d.cancelled = 1 THEN 1 ELSE 0 END), 0) AS cancelled
         FROM runs r LEFT JOIN departures d ON d.run_id = r.id
+             AND d.operator NOT IN (SELECT value FROM json_each(?))
+             AND (? IS NULL OR d.operator IN (SELECT value FROM json_each(?)))
         WHERE r.run_ts >= ?
         GROUP BY r.id
         ORDER BY r.stop_id, r.run_ts, r.id
         """,
-        (to_db_ts(since),),
+        (*ops.params(), to_db_ts(since)),
     ).fetchall()
     out: dict[str, list[StopRun]] = defaultdict(list)
     for r in rows:
@@ -440,3 +493,63 @@ def mean_durations(conn: sqlite3.Connection, since: datetime) -> dict[str, float
 
 def window(now: datetime, days: float) -> tuple[datetime, datetime]:
     return now - timedelta(days=days), now + timedelta(seconds=1)
+
+
+GROUP_WINDOW = timedelta(minutes=60)  # Waben Betreiber/ITCS: Fahrten der letzten 60 min
+GROUP_SEEN = timedelta(days=1)  # Haltestellen, an denen der Betreiber in den letzten 24 h vorkam
+
+
+@dataclass(frozen=True)
+class GroupLight:
+    """Eine Wabe für einen Betreiber oder ein ITCS-System, mit Zustand je Haltestelle (grün/rot/grau)."""
+
+    key: str
+    status: str  # ok / no_rt / no_data – wie bei den Haltestellen
+    trips: int  # nicht ausgefallene Fahrten in den letzten 60 min
+    with_rt: int
+    stops: tuple[tuple[str, str], ...]  # (Haltestelle, ok / no_rt / no_data), sortiert
+
+    @property
+    def share(self) -> float | None:
+        return self.with_rt / self.trips if self.trips else None
+
+    def count(self, status: str) -> int:
+        return sum(1 for _, s in self.stops if s == status)
+
+
+def group_lights(
+    recent: Iterable[TripState],
+    seen: Iterable[TripState],
+    key_fn: Callable[[TripState], str],
+    order: Callable[[str], Any] | None = None,
+) -> list[GroupLight]:
+    """Waben je Gruppe (Betreiber oder ITCS-System).
+
+    `recent`: Fahrten der letzten 60 min, `seen`: der letzten 24 h (beide schon gefiltert). Haltestelle =
+    abgefragte Haltestelle. Je Haltestelle: grün = mindestens eine Fahrt mit Prognose, rot = Fahrten, aber
+    keine mit Prognose, grau = in 24 h gesehen, in 60 min keine (nicht ausgefallene) Fahrt.
+    """
+    stops_seen: dict[str, set[str]] = defaultdict(set)
+    for s in seen:
+        stops_seen[key_fn(s)].add(s.stop_id)
+    per_stop: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])  # [Fahrten, mit Prognose]
+    for s in recent:
+        key = key_fn(s)
+        stops_seen[key].add(s.stop_id)
+        if s.cancelled:
+            continue
+        cell = per_stop[(key, s.stop_id)]
+        cell[0] += 1
+        cell[1] += int(s.has_rt)
+    out = []
+    for key, stop_ids in stops_seen.items():
+        states = []
+        trips = with_rt = 0
+        for stop_id in sorted(stop_ids):
+            n, rt = per_stop.get((key, stop_id), (0, 0))
+            trips += n
+            with_rt += rt
+            states.append((stop_id, "ok" if rt else "no_rt" if n else "no_data"))
+        status = "ok" if with_rt else "no_rt" if trips else "no_data"
+        out.append(GroupLight(key, status, trips, with_rt, tuple(states)))
+    return sorted(out, key=lambda g: order(g.key) if order else (g.key.casefold(), g.key))

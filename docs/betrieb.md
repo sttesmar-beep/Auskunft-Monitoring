@@ -164,6 +164,7 @@ sudo tools/update.sh --absichtlich-fehlschlagen
 ```
 Hinweis: Ändert ein Update das Datenbankschema, kann der alte Stand die neue Datenbank ggf. nicht lesen.
 Dann nach einem Rücksprung die Sicherung von direkt vor dem Update zurückspielen (siehe Ernstfall).
+Schema 7 (12/2026): Tabellen für ausgeblendete Betreiber und ITCS-Zuordnung. Die ITCS-Liste liegt nur in der Datenbank (nicht im Repository), sie wird mit der täglichen Sicherung gesichert; nach dem Update einmal auf der Seite „Betreiber & ITCS verwalten“ einfügen.
 Schema 6 (12/2026): Spalte für quittierte Alarme. Beispiel: Seit dem Löschen von Haltestellen hat die Datenbank Schema 4. Springt dieses Update nach dem
 Umschalten zurück, meldet der alte Stand im Protokoll „Datenbank hat Schema 4, Programm kennt nur 3“.
 

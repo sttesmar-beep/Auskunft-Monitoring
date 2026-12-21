@@ -649,6 +649,21 @@ def end_silently(conn: sqlite3.Connection, keys: list[str], now: datetime, note:
     return n
 
 
+HIDDEN_END_NOTE = "Betreiber ausgeblendet"
+
+
+def end_for_operator(conn: sqlite3.Connection, operator: str, now: datetime) -> int:
+    """Aktive Alarme eines Betreibers (Ausfall, Linien „… · Betreiber“) still beenden, z. B. beim Ausblenden
+    – eine OK-Meldung „Echtzeit wieder da“ wäre falsch. Liefert die Zahl der beendeten Alarme."""
+    keys = [
+        r[0]
+        for r in conn.execute("SELECT key FROM alerts WHERE resolved_ts IS NULL ORDER BY key")
+        if r[0].endswith(f":operator:{operator}") or r[0].endswith(f" · {operator}")
+    ]
+    with conn:
+        return end_silently(conn, keys, now, HIDDEN_END_NOTE)
+
+
 MANUAL_END_NOTE = "im Dashboard beendet"
 
 

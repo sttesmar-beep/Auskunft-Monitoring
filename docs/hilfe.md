@@ -77,6 +77,23 @@ unplausibel), bekommt die Kachel einen **roten Rand** und „⚠ Alarm“. Maus 
 (z. B. Fehlertext); die Tabelle mit allen Details steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen
 „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
 
+Über der Wabe die Zeile „Letzte 60 min: Daten aus N Haltestellen · M Betreiber · K ITCS-Systeme“.
+
+Eigene Seiten **„Betreiber“** (`…/rmv-monitor?seite=betreiber-wabe`) und **„ITCS“** (`…?seite=itcs`): Alarmblock
+und Wabe über die volle Breite, Filter wie in der Übersicht (bleiben beim Seitenwechsel erhalten).
+- Eine Kachel je Betreiber bzw. ITCS-System, **letzte 60 Minuten** über alle Haltestellen.
+  Füllstand und Prozent = Anteil der Fahrten mit Prognose, dazu „(a/b Fahrten)“. Die **Punkte** zählen die
+  Haltestellen dieser Kachel: 🟢 mindestens eine Fahrt mit Prognose, 🔴 Fahrten, aber keine Prognose,
+  ⚪ in den letzten 24 h gesehen, in 60 min keine Fahrt. Maus auf die Kachel zeigt Betreiber und Haltestellen.
+  „⚠ Alarm“ bei einem aktiven Ausfall-Alarm des Betreibers.
+- **ITCS:** Ein Betreiber zählt nur bei seinem System, wenn er **genau einem** ITCS zugeordnet ist. Betreiber mit
+  mehreren Systemen stehen in der grauen Kachel **„mehrere Systeme“**, Betreiber ohne Eintrag in **„ohne Zuordnung“**.
+
+Links (nur wenn eine ITCS-Zuordnung gepflegt ist) der Filter **ITCS-Systeme: alle | nur rms-RBL | ohne rms-RBL**
+(rms-RBL = bei uns im Haus gehostet). Er gilt für Wabe, Kennzahlen, Heatmap und Tabellen. Betreiber mit gemischter
+Zuordnung (im Haus und extern) oder ohne Zuordnung erscheinen nur unter „alle“. Sind Betreiber ausgeblendet, steht
+darunter **„Ausgeblendete Betreiber zeigen (N)“**.
+
 Rechts die Kennzahlen für den gewählten Zeitraum (2×2, bei wenig Platz untereinander) und die Kachel **Messrunde**: wie lange eine Runde über alle
 Haltestellen dauert (letzte Messdauer je Haltestelle + Pausen, dieselbe Schätzung wie der Alarm „Messrunde zu
 lang“), im Verhältnis zum Takt. ✓ grün unter 60 %, ⚠ gelb bis zur Grenze (Einstellung „Messrunde zu lang“,
@@ -113,6 +130,20 @@ Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen 
   allen Haltestellen“ still.
 - Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
   Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
+
+## Betreiber & ITCS verwalten
+Seite **„Betreiber & ITCS verwalten“** (direkt: `…/rmv-monitor?seite=betreiber`):
+- **Betreiber ausblenden** (z. B. ohne RBL, für uns uninteressant): Betreiber auswählen, Grund eintragen. Er
+  verschwindet aus Wabe, Kennzahlen, Heatmap, Tabellen, Linienauswahl und **allen Alarmen**; laufende Alarme des
+  Betreibers enden still („Betreiber ausgeblendet“). Die **Messdaten bleiben gespeichert**; nach dem Einblenden
+  zählen sie wieder mit, auch rückwirkend. Ausblenden und Einblenden stehen im Protokoll.
+- **ITCS-Zuordnung:** Liste mit drei Spalten `ITCS / RBL-Quelle`, `rms-RBL` (Ja/Nein), `Betreiber` einfügen
+  (aus Excel kopiert, Tab oder `;` getrennt, Kopfzeile erlaubt), Haken setzen, „Zuordnung übernehmen“. Die Liste
+  ersetzt die bisherige vollständig (alles oder nichts); kaputte Umlaute („Ã¼“) werden repariert, Zeilen mit
+  „Doppellieferung“ übergangen, Fehler mit Zeilennummer gemeldet. Ein ITCS muss in allen Zeilen dieselbe
+  rms-RBL-Angabe haben.
+- **Prüfung:** Betreiber, die in den letzten 7 Tagen gemessen wurden, aber keine Zuordnung haben, stehen als
+  Warnung darunter (sie landen in der Kachel „ohne Zuordnung“).
 
 ## Alarme & Benachrichtigung einstellen
 Im Dashboard links in der Seitenleiste die Seite **„Alarme & Benachrichtigung“** wählen (direkt: `…/rmv-monitor?seite=alarme`).

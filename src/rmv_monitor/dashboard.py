@@ -1,7 +1,8 @@
 """Streamlit-Dashboard. Start: rmv-monitor-dashboard bzw. `streamlit run dashboard.py`.
 
 Alle Zahlen kommen aus metrics.py – dieselbe Berechnung wie für die Alarme. Geschrieben werden nur die
-Haltestellenliste (stops.py) und die Einstellungen (settings.py); Messdaten liest das Dashboard nur.
+Haltestellenliste (stops.py), die Einstellungen (settings.py) und Ausblendliste/ITCS-Zuordnung
+(operators.py); Messdaten liest das Dashboard nur.
 """
 
 from __future__ import annotations
@@ -18,7 +19,18 @@ from zoneinfo import ZoneInfo
 import altair as alt
 import streamlit as st
 
-from rmv_monitor import alarm_page, alerts, config, db, metrics, report, settings, stops
+from rmv_monitor import (
+    alarm_page,
+    alerts,
+    config,
+    db,
+    metrics,
+    operator_page,
+    operators,
+    report,
+    settings,
+    stops,
+)
 
 
 def _pct(q: float | None) -> str:
@@ -60,10 +72,14 @@ class StopLight:
 
 
 def stop_light_data(
-    conn: sqlite3.Connection, entries: list[stops.StopEntry], tz: tzinfo, now: datetime
+    conn: sqlite3.Connection,
+    entries: list[stops.StopEntry],
+    tz: tzinfo,
+    now: datetime,
+    ops: metrics.OpFilter | None = None,
 ) -> list[StopLight]:
     """Je aktiver Haltestelle der Zustand nach der letzten Messung (24 h), Reihenfolge wie die Liste."""
-    runs = metrics.stop_runs(conn, now - timedelta(days=1))
+    runs = metrics.stop_runs(conn, now - timedelta(days=1), ops)
     out: list[StopLight] = []
     for e in entries:
         if not e.active:
@@ -140,6 +156,17 @@ _HEX_CSS = (
     ".hex-alarm{width:160px;height:184px;flex:none;display:flex;align-items:center;justify-content:center;"
     "clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:#dc3c3d}"
     ".hex-alarm>.hex{width:146px;height:168px;padding:38px 18px}"
+    ".hex-multi{--full:#4b5563;--empty:#4b5563}"
+    # Zählung je Wabe: Punkte mit weißem Rand, damit sie auf jeder Kachelfarbe sichtbar sind
+    # Waben Betreiber/ITCS: Zeilen als Blöcke, Name höchstens zwei Zeilen (passt sicher ins Sechseck)
+    ".hex-g{padding:30px 12px;gap:2px;hyphens:auto}.hex-g>div{width:100%}"
+    ".hex-alarm>.hex-g{padding:28px 10px}"
+    ".hex .gname{display:block;max-height:30px;overflow:hidden;font-size:12px;line-height:15px;margin:0}"
+    ".hex .dots{white-space:nowrap;margin-top:3px}"
+    ".hex .dots i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid #fff;"
+    "margin:0 2px 0 6px;vertical-align:-1px}"
+    ".hex .dots i:first-child{margin-left:0}"
+    ".hex .d-ok{background:#22c55e}.hex .d-no_rt{background:#ef4444}.hex .d-no_data{background:#9ca3af}"
     "</style>"
 )
 _HEX_PITCH = 166  # Kachelbreite + Rand links/rechts
@@ -214,6 +241,83 @@ def hex_tiles(lights: list[StopLight], alarmed: set[str] | frozenset[str] = froz
         + "".join(tiles)
         + "</div></div></div>"
     )
+
+
+_STOP_ICON = {"ok": "🟢", "no_rt": "🔴", "no_data": "⚪"}
+
+
+def _short(name: str, limit: int = 42) -> str:
+    return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
+
+
+def alarmed_operators(active: list[sqlite3.Row]) -> set[str]:
+    """Betreiber mit aktivem Alarm (Schlüssel …:operator:<Name>)."""
+    return {str(a["key"]).split(":operator:", 1)[1] for a in active if ":operator:" in str(a["key"])}
+
+
+def group_tiles(
+    groups: list[metrics.GroupLight],
+    stop_names: dict[str, str],
+    members: dict[str, set[str]],
+    alarmed: set[str],
+    note: dict[str, str] | None = None,
+) -> str:
+    """Waben je Betreiber oder ITCS-System, mit Zählung der Haltestellen grün/rot/grau.
+
+    `members`: Wabe -> Betreiber (für Alarmrand und Hinweis), `note`: Zusatzzeile (z. B. „rms-RBL“).
+    """
+    if not groups:
+        return ""
+    tiles = []
+    for g in groups:
+        grey = g.key in (operators.MULTI, operators.UNASSIGNED)
+        status = "multi" if grey else g.status
+        fill = round((g.share or 0) * 100) if g.status == "ok" and not grey else 100
+        alarm = bool(members.get(g.key, set()) & alarmed)
+        lines = [f'<b class="gname">{html.escape(_short(g.key, 34))}</b>']
+        if g.trips:
+            lines.append(
+                f"<b>{round((g.share or 0) * 100)}&nbsp;%</b> <small>({g.with_rt}/{g.trips} Fahrten)</small>"
+            )
+        else:
+            lines.append("<small>keine Fahrt in 60 min</small>")
+        extra = [x for x in ((note or {}).get(g.key, ""), "⚠ Alarm" if alarm else "") if x]
+        if extra:
+            lines.append(f"<small>{html.escape(' · '.join(extra))}</small>")
+        lines.append(
+            '<span class="dots">'
+            + "".join(f'<i class="d-{st_}"></i>{g.count(st_)}' for st_ in ("ok", "no_rt", "no_data"))
+            + "</span>"
+        )
+        tip = [g.key]
+        if members.get(g.key) and set(members[g.key]) != {g.key}:
+            tip.append("Betreiber: " + ", ".join(sorted(members[g.key])))
+        tip += [f"{_STOP_ICON[st_]} {stop_names.get(sid, sid)}" for sid, st_ in g.stops]
+        title = html.escape("\n".join(tip), quote=True).replace("\n", "&#10;")  # Zeilen ohne Umbruch im HTML
+        tile = (
+            f'<div class="hex hex-g hex-{status}" lang="de" style="--fill:{fill}%" title="{title}">'
+            + "".join(f"<div>{line}</div>" for line in lines)
+            + "</div>"
+        )
+        tiles.append(f'<div class="hex-alarm">{tile}</div>' if alarm else tile)
+    return (
+        _HEX_CSS
+        + _HEX_ROWS
+        + '<div class="hex-main"><div class="hex-wabe"><div class="hex-grid">'
+        + "".join(tiles)
+        + "</div></div></div>"
+    )
+
+
+def coverage_line(recent: list[metrics.TripState], view: operators.OperatorView) -> str:
+    """Kopfzeile der Wabe: aus wie vielen Haltestellen, Betreibern, ITCS-Systemen Daten kommen (60 min)."""
+    n_stops = len({s.stop_id for s in recent})
+    n_ops = len({s.operator for s in recent})
+    text = f"Letzte 60 min: Daten aus {n_stops} Haltestellen · {n_ops} Betreiber"
+    if view.has_itcs:
+        groups = {view.itcs_group(s.operator) for s in recent} - {operators.MULTI, operators.UNASSIGNED}
+        text += f" · {len(groups)} ITCS-Systeme"
+    return text
 
 
 # Statusfarben (fest): kritisch #dc3c3d, gut #0aac23, Warnung #fbb315 – immer mit Symbol und Text.
@@ -546,7 +650,17 @@ def alarm_history(rows: list[sqlite3.Row], tz: tzinfo, now: datetime) -> list[di
     return out
 
 
-PAGES = {"uebersicht": "Übersicht", "haltestellen": "Haltestellen", "alarme": "Alarme & Benachrichtigung"}
+PAGES = {
+    "uebersicht": "Übersicht",
+    "betreiber-wabe": "Betreiber",
+    "itcs": "ITCS",
+    "haltestellen": "Haltestellen",
+    "betreiber": "Betreiber & ITCS verwalten",
+    "alarme": "Alarme & Benachrichtigung",
+}
+GROUP_PAGES = {"betreiber-wabe": "Betreiber", "itcs": "ITCS"}  # Seite → Wabe je Betreiber/ITCS-System
+# Filter der Seitenleiste, die beim Wechsel zwischen Übersicht/Betreiber/ITCS erhalten bleiben
+SHARED_FILTERS = ("stop_scope", "stop_pick", "rms_filter", "show_hidden")
 
 
 def _page() -> str:
@@ -586,9 +700,12 @@ def main() -> None:
         if page == "alarme":
             alarm_page.render(conn, file_cfg, datetime.now(tz))
             return
+        if page == "betreiber":
+            operator_page.render(conn, datetime.now(tz), tz)
+            return
         cfg, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
         entries = stops.list_stops(conn)
-    overview(cfg, path, entries)
+    overview(cfg, path, entries, GROUP_PAGES.get(page))
 
 
 def _dark() -> bool:
@@ -644,31 +761,171 @@ def alarm_actions(path: Path, active: list[sqlite3.Row], now: datetime, tz: tzin
                 st.rerun()
 
 
-def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> None:
-    """Auswertung: Alarme, Wabe + Kennzahlen + Messrunde, Heatmap, Tabellen; Filter in der Seitenleiste."""
+def _stop_wabe(lights: list[StopLight], active: list[sqlite3.Row]) -> None:
+    if lights:
+        st.markdown(hex_tiles(lights, alarmed_stops(active)), unsafe_allow_html=True)  # Namen maskiert
+    else:
+        st.info("Keine aktive Haltestelle – auf der Seite „Haltestellen“ (links) eine hinzufügen.")
+    if len(lights) == 1:
+        st.warning(report.coverage_warning(1))
+    st.caption(
+        "🟢 mindestens eine Abfahrt mit Prognose (Füllstand = Anteil mit Prognose) · 🔴 Abfahrten, aber "
+        "keine einzige Prognose · ⚪ keine Aussage möglich · roter Rand = aktiver Alarm. Gezählt wird "
+        "die ganze Tafel (ohne ausgeblendete Betreiber). Details: Maus auf die Kachel bzw. Seite "
+        "„Haltestellen“."
+    )
+
+
+def _group_wabe(
+    kind: str,
+    recent: list[metrics.TripState],
+    seen: list[metrics.TripState],
+    view: operators.OperatorView,
+    rms_filter: str,
+    names: dict[str, str],
+    active: list[sqlite3.Row],
+) -> None:
+    """Wabe je Betreiber oder je ITCS-System (letzte 60 min) mit Zählung der Haltestellen."""
+    members: dict[str, set[str]] = {}
+    note: dict[str, str] = {}
+    if kind == "Betreiber":
+        key_fn = metrics.DIMENSIONS["operator"]
+        groups = metrics.group_lights(recent, seen, key_fn)
+        for g in groups:
+            members[g.key] = {g.key}
+            systems = view.systems.get(g.key, ())
+            if systems:
+                note[g.key] = "ITCS " + ", ".join(x.split(" ")[0] for x in systems)
+    else:
+        if not view.has_itcs:
+            st.info(
+                "Noch keine ITCS-Zuordnung – auf der Seite „Betreiber & ITCS verwalten“ (links) einfügen."
+            )
+            return
+        groups = [
+            g
+            for g in metrics.group_lights(
+                recent, seen, lambda s: view.itcs_group(s.operator), order=_itcs_order
+            )
+            if view.itcs_allowed(rms_filter, g.key)
+        ]
+        for s in [*seen, *recent]:
+            members.setdefault(view.itcs_group(s.operator), set()).add(s.operator)
+        for g in groups:
+            if view.rms.get(g.key):
+                note[g.key] = "rms-RBL (im Haus)"
+    if not groups:
+        st.info("Keine Fahrten in den letzten 24 Stunden (mit den gewählten Filtern).")
+        return
+    st.markdown(  # Namen maskiert
+        group_tiles(groups, names, members, alarmed_operators(active), note), unsafe_allow_html=True
+    )
+    extra = (
+        f" Grau: „{operators.MULTI}“ (Betreiber bei mehreren ITCS) und „{operators.UNASSIGNED}“."
+        if kind == "ITCS"
+        else ""
+    )
+    st.caption(
+        "Füllstand/Prozent = Anteil der Fahrten mit Prognose in den letzten 60 min. Punkte = Haltestellen: "
+        "🟢 mindestens eine Fahrt mit Prognose · 🔴 Fahrten, aber keine Prognose · ⚪ in 24 h gesehen, in "
+        f"60 min keine Fahrt. Maus auf die Kachel zeigt die Haltestellen.{extra}"
+    )
+
+
+def _group_page(
+    path: Path,
+    group: str,
+    now: datetime,
+    horizon_min: int,
+    ops: metrics.OpFilter,
+    wanted: set[str],
+    view: operators.OperatorView,
+    rms_filter: str,
+    names: dict[str, str],
+    tz: tzinfo,
+) -> None:
+    """Seite „Betreiber“ bzw. „ITCS“: Alarmblock und Wabe über die volle Breite (letzte 60 min)."""
+    until = now + timedelta(seconds=1)
+    with db.opened(path, readonly=True) as conn:
+        recent = [
+            s
+            for s in metrics.trip_states(conn, now - metrics.GROUP_WINDOW, until, horizon_min, ops)
+            if s.stop_id in wanted
+        ]
+        seen = [
+            s
+            for s in metrics.trip_states(conn, now - metrics.GROUP_SEEN, until, horizon_min, ops)
+            if s.stop_id in wanted
+        ]
+        active = alerts.active_alerts(conn)
+    st.markdown(alarm_banner(active, now, tz), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
+    alarm_actions(path, active, now, tz)
+    st.subheader(f"Echtzeit je {'Betreiber' if group == 'Betreiber' else 'ITCS-System'} (letzte 60 min)")
+    st.caption(coverage_line(recent, view))
+    _group_wabe(group, recent, seen, view, rms_filter, names, active)
+
+
+def _itcs_order(key: str) -> tuple[int, int, str]:
+    """ITCS-Waben nach Nummer, „mehrere Systeme“ und „ohne Zuordnung“ zuletzt."""
+    last = {operators.MULTI: 1, operators.UNASSIGNED: 2}.get(key, 0)
+    num, text = operators.itcs_sort_key(key)
+    return (last, num, text)
+
+
+def overview(
+    cfg: config.Config, path: Path, entries: list[stops.StopEntry], group: str | None = None
+) -> None:
+    """Auswertung: Alarme, Wabe + Kennzahlen + Messrunde, Heatmap, Tabellen; Filter in der Seitenleiste.
+
+    Mit ``group`` ("Betreiber"/"ITCS") stattdessen die Seite mit der Wabe je Betreiber bzw. ITCS-System.
+    """
     tz = cfg.tz
     now = datetime.now(tz)
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
+    for key in SHARED_FILTERS:  # Streamlit vergisst Werte von Feldern, die eine Seite nicht zeigt
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
 
     today = now.date()
+    with db.opened(path, readonly=True) as conn:
+        view = operators.load_view(conn)
     with st.sidebar:
         st.header("Filter")
-        picked = st.date_input(
-            "Zeitraum (Sollzeit)", (today - timedelta(days=6), today), max_value=today, format="DD.MM.YYYY"
-        )
-        start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
+        start_d, end_d = today, today
+        if group is None:
+            picked = st.date_input(
+                "Zeitraum (Sollzeit)",
+                (today - timedelta(days=6), today),
+                max_value=today,
+                format="DD.MM.YYYY",
+            )
+            start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
         stop_names = {s.id: s.name for s in cfg.stops}  # nur aktive, eingerichtete
         scope = st.radio("Haltestellen", ["Alle", "Auswahl"], horizontal=True, key="stop_scope")
         if scope == "Auswahl":
             chosen = st.multiselect(
                 "Abgefragte Haltestellen",
                 list(stop_names),
-                default=list(stop_names),
+                default=None if "stop_pick" in st.session_state else list(stop_names),
                 format_func=lambda i: stop_names.get(i, i),
                 key="stop_pick",
             )
         else:
             chosen = list(stop_names)
+        rms_filter = operators.RMS_ALL
+        if view.has_itcs:
+            rms_filter = st.radio(
+                "ITCS-Systeme",
+                operators.RMS_FILTERS,
+                key="rms_filter",
+                help="rms-RBL = bei uns im Haus gehostete ITCS-Systeme. Betreiber, die zu Systemen mit und "
+                "ohne rms-RBL gehören oder keine Zuordnung haben, zählen nur unter „alle“.",
+            )
+        show_hidden = bool(view.hidden) and st.checkbox(
+            f"Ausgeblendete Betreiber zeigen ({len(view.hidden)})",
+            key="show_hidden",
+            help="Liste auf der Seite „Betreiber & ITCS verwalten“. Alarme bleiben für sie aus.",
+        )
         st.caption(
             "Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten, nur Abfahrten in den "
             f"nächsten {cfg.metrics.horizon_min} min nach der Messung. Je Fahrt zählt der beste Zustand."
@@ -676,14 +933,22 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
     since = datetime.combine(start_d, time.min, tz)
     until = datetime.combine(end_d + timedelta(days=1), time.min, tz)
     wanted = set(chosen)
+    ops = metrics.dashboard_filter(view, rms_filter, show_hidden)
+    h = cfg.metrics.horizon_min
+    if group is not None:
+        _group_page(path, group, now, h, ops, wanted, view, rms_filter, names, tz)
+        return
 
     with db.opened(path, readonly=True) as conn:
-        states = [
-            s for s in metrics.trip_states(conn, since, until, cfg.metrics.horizon_min) if s.stop_id in wanted
+        states = [s for s in metrics.trip_states(conn, since, until, h, ops) if s.stop_id in wanted]
+        recent = [
+            s
+            for s in metrics.trip_states(conn, now - metrics.GROUP_WINDOW, now + timedelta(seconds=1), h, ops)
+            if s.stop_id in wanted
         ]
         active = alerts.active_alerts(conn)
         history_rows = alerts.recent_alerts(conn, now - timedelta(days=7))
-        lights = stop_light_data(conn, entries, tz, now)
+        lights = stop_light_data(conn, entries, tz, now, ops)
         stuck = stops.stuck_setups(conn, now, timedelta(minutes=3 * cfg.schedule.interval_min))
         runs = metrics.recent_runs(conn, now - timedelta(hours=24))
         last = db.last_run_ts(conn)
@@ -699,7 +964,7 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
         heat_days = 1 if st.session_state.get("heat_range", "24 h") == "24 h" else 7
         heat_states = [
             s
-            for s in metrics.trip_states(conn, *metrics.window(now, heat_days), cfg.metrics.horizon_min)
+            for s in metrics.trip_states(conn, *metrics.window(now, heat_days), h, ops)
             if s.stop_id in wanted
         ]
 
@@ -711,17 +976,8 @@ def overview(cfg: config.Config, path: Path, entries: list[stops.StopEntry]) -> 
     left, right = st.columns([3, 1], gap="medium")
     with left:
         st.subheader("Echtzeit je Haltestelle (letzte Messung)")
-        if lights:
-            st.markdown(hex_tiles(lights, alarmed_stops(active)), unsafe_allow_html=True)  # Namen maskiert
-        else:
-            st.info("Keine aktive Haltestelle – auf der Seite „Haltestellen“ (links) eine hinzufügen.")
-        if len(lights) == 1:
-            st.warning(report.coverage_warning(1))
-        st.caption(
-            "🟢 mindestens eine Abfahrt mit Prognose (Füllstand = Anteil mit Prognose) · 🔴 Abfahrten, aber "
-            "keine einzige Prognose · ⚪ keine Aussage möglich · roter Rand = aktiver Alarm. Gezählt wird "
-            "die ganze Tafel. Details: Maus auf die Kachel bzw. Seite „Haltestellen“."
-        )
+        st.caption(coverage_line(recent, view))
+        _stop_wabe(lights, active)
     with right:
         total = metrics.overall(states)
         st.subheader(f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}")

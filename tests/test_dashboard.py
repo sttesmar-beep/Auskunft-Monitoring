@@ -444,7 +444,14 @@ def test_dashboard_pages_in_sidebar(cfg: Config) -> None:
     at = _app()
     assert not at.exception, at.exception
     nav = at.sidebar.radio(key="page")
-    assert nav.options == ["Übersicht", "Haltestellen", "Alarme & Benachrichtigung"]
+    assert nav.options == [
+        "Übersicht",
+        "Betreiber",
+        "ITCS",
+        "Haltestellen",
+        "Betreiber & ITCS verwalten",
+        "Alarme & Benachrichtigung",
+    ]
     assert nav.value == "Übersicht"
     assert not at.expander and not any(b.key in ("test_mail", "delete_stop") for b in at.button)
     assert any(d.label == "Zeitraum (Sollzeit)" for d in at.sidebar.date_input)  # Filter nur hier

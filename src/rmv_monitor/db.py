@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -102,6 +102,21 @@ _MIGRATIONS: dict[int, str] = {
     # 6: Alarm im Dashboard quittiert (bleibt aktiv und sichtbar, keine Erinnerungen bis zur Behebung).
     6: """
     ALTER TABLE alerts ADD COLUMN ack_ts TEXT;
+    """,
+    # 7: Betreiber ausblenden (keine Anzeige, keine Alarme; Messdaten bleiben) und Zuordnung Betreiber ->
+    #    ITCS-System (rms = im Haus gehostet, „rms-RBL“); Pflege: „Betreiber & ITCS verwalten“.
+    7: """
+    CREATE TABLE operator_hidden (
+        operator    TEXT PRIMARY KEY,
+        reason      TEXT NOT NULL DEFAULT '',
+        created_ts  TEXT NOT NULL
+    );
+    CREATE TABLE operator_itcs (
+        itcs      TEXT NOT NULL,
+        rms       INTEGER NOT NULL,
+        operator  TEXT NOT NULL,
+        PRIMARY KEY (itcs, operator)
+    );
     """,
 }
 
