@@ -162,6 +162,30 @@ for i in $(seq 12); do sudo docker stats --no-stream --format '{{.CPUPerc}}' rmv
 ```
 Scheitern danach mehr Messungen (Zeitüberschreitung, „Erfassung gestört“), im Dashboard wieder auf 1 stellen.
 
+## Fahrplan für die Abdeckungsquote
+Die Seite „Abdeckung“, Reiter **„RMV-Gebiet“**, braucht als Grundgesamtheit den Soll-Fahrplan (DELFI, frei über
+gtfs.de, ganz Deutschland, einige hundert MB). Der Befehl lädt ihn, zählt die Abfahrten im RMV-Gebiet an einem
+Werktag (nächster Mittwoch) je Fahrplan-Betreiber, Linie und Kreis, speichert nur diese Zahlen und löscht die
+Datei wieder. Läuft der Befehl in einen Fehler (z. B. unbekanntes Format), bleibt der alte Stand erhalten.
+
+Freien Platz prüfen (mindestens 1 GB frei):
+```bash
+df -h /var/lib/rmv-monitor
+```
+Einlesen (einmal jetzt, danach monatlich; läuft einige Minuten mit niedriger Priorität neben der Messung):
+```bash
+cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor fahrplan
+```
+Erfolg: letzte Zeile „Fahrplan übernommen: Stichtag …, … Abfahrten, … Fahrplan-Betreiber, … Linien“.
+Bricht er mit „Nur … von … Haltestellen-IDs mit Kreisschlüssel“ ab, hat die Datei ein anderes Format als erwartet –
+Ausgabe an die Entwicklung geben. Monatlich automatisch (am 2. des Monats um 03:17, Protokoll in
+`/var/log/rmv-monitor-fahrplan.log`):
+```bash
+echo '17 3 2 * * root cd /opt/rmv-monitor && docker compose run --rm collector nice -n 19 rmv-monitor fahrplan >> /var/log/rmv-monitor-fahrplan.log 2>&1' | sudo tee /etc/cron.d/rmv-monitor-fahrplan
+```
+Danach auf der Seite „Abdeckung“ → „RMV-Gebiet“ → „Fahrplan-Betreiber“ nachsehen, welche Betreiber „keine“
+Zuordnung haben (Name im Fahrplan anders als in der Auskunft), und sie im Reiter „Zuordnung“ nachtragen.
+
 ## Update
 Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten
 Daten inkl. Live-Abruf einer Haltestelle → Umschalten → Gesundheitsprüfung. Bei jedem Fehler automatischer Rücksprung

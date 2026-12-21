@@ -1,0 +1,392 @@
+"""Soll-Fahrplan (GTFS, DELFI über gtfs.de) als Grundgesamtheit für die Abdeckungsquote.
+
+Eingelesen wird nur, was die Quote braucht: Abfahrten je Fahrplan-Betreiber (agency), Linie und Kreis an einem
+Stichtag (Mittwoch), im RMV-Gebiet. Den Kreis liefert die Haltestellen-ID (DHID „de:06411:…“, Kreisschlüssel
+an zweiter Stelle). Ergebnis in der Datenbank (Tabellen gtfs_volume, gtfs_meta); die Zip-Datei wird danach
+gelöscht. Befehl: `rmv-monitor fahrplan` (monatlich, siehe docs/betrieb.md). Nur Standardbibliothek.
+
+Gezählt wird, was ein Kunde auf einer Abfahrtstafel sieht: jeder Halt einer Fahrt außer dem letzten (Ankunft)
+und außer Halten ohne Einstieg (pickup_type 1). stop_times.txt muss dafür nach Fahrt sortiert sein (bei
+DELFI so); sonst zählt höchstens ein Endhalt mehr. frequencies.txt (Takt statt Einzelfahrten) wird nicht
+ausgewertet und als Warnung gemeldet.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import logging
+import re
+import sqlite3
+import urllib.request
+import zipfile
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from rmv_monitor.db import from_db_ts, to_db_ts
+
+log = logging.getLogger(__name__)
+
+DEFAULT_URL = "https://download.gtfs.de/germany/free/latest.zip"
+MAX_DOWNLOAD_BYTES = 3 * 1024**3
+MIN_DHID_SHARE = 0.5  # weniger Haltestellen mit Kreisschlüssel -> Format passt nicht, nichts übernehmen
+STICHTAG_WEEKDAY = 2  # Mittwoch: gewöhnlicher Werktag
+LOG_MAPPING = "fahrplan.zuordnung"
+IGNORE = ""  # Zuordnung „nicht zählen“ (z. B. Fernverkehr, Schiffe)
+
+# RMV-Verbundgebiet: kreisfreie Städte und Landkreise in Hessen (amtlicher Gemeindeschlüssel, 5 Stellen).
+DISTRICTS: dict[str, str] = {
+    "06411": "Darmstadt",
+    "06412": "Frankfurt am Main",
+    "06413": "Offenbach am Main",
+    "06414": "Wiesbaden",
+    "06431": "Kreis Bergstraße",
+    "06432": "Landkreis Darmstadt-Dieburg",
+    "06433": "Kreis Groß-Gerau",
+    "06434": "Hochtaunuskreis",
+    "06435": "Main-Kinzig-Kreis",
+    "06436": "Main-Taunus-Kreis",
+    "06437": "Odenwaldkreis",
+    "06438": "Kreis Offenbach",
+    "06439": "Rheingau-Taunus-Kreis",
+    "06440": "Wetteraukreis",
+    "06531": "Landkreis Gießen",
+    "06532": "Lahn-Dill-Kreis",
+    "06533": "Landkreis Limburg-Weilburg",
+    "06534": "Landkreis Marburg-Biedenkopf",
+    "06535": "Vogelsbergkreis",
+    "06631": "Landkreis Fulda",
+}
+
+_DHID = re.compile(r"de:(\d{5})(?::|$)")
+
+
+class FeedError(Exception):
+    """Fahrplandatei fehlt, ist kaputt oder hat ein unerwartetes Format."""
+
+
+@dataclass(frozen=True)
+class Volume:
+    agency: str
+    line: str
+    district: str  # Kreisschlüssel
+    departures: int
+
+
+@dataclass(frozen=True)
+class FeedInfo:
+    day: date  # Stichtag
+    valid_from: date | None
+    valid_to: date | None
+    stops_total: int
+    stops_dhid: int  # Haltestellen mit Kreisschlüssel in der ID
+    stops_area: int  # davon im RMV-Gebiet
+    departures: int
+    warnings: tuple[str, ...] = ()
+
+
+def district_of(stop_id: str) -> str | None:
+    m = _DHID.match(stop_id.strip())
+    return m[1] if m else None
+
+
+def pick_day(valid_from: date | None, valid_to: date | None, today: date) -> date:
+    """Stichtag: nächster Mittwoch ab heute in der Gültigkeit, sonst der erste Mittwoch der Gültigkeit."""
+    start = max(today, valid_from) if valid_from else today
+    if valid_to and start > valid_to:
+        start = valid_from or today
+    day = start + timedelta(days=(STICHTAG_WEEKDAY - start.weekday()) % 7)
+    if valid_to and day > valid_to:
+        return start
+    return day
+
+
+def _rows(zf: zipfile.ZipFile, name: str, required: bool = True) -> Iterator[dict[str, str]]:
+    """Zeilen einer Datei im Zip als dict (Spaltennamen ohne BOM/Leerzeichen)."""
+    try:
+        raw = zf.open(name)
+    except KeyError:
+        if required:
+            raise FeedError(f"{name} fehlt in der Fahrplandatei") from None
+        return
+    with raw, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as text:
+        reader = csv.reader(text)
+        header = [h.strip() for h in next(reader, [])]
+        for values in reader:
+            if values:
+                yield dict(zip(header, values, strict=False))
+
+
+def _count_departures(
+    zf: zipfile.ZipFile, trip_route: dict[str, int], stop_district: dict[str, str]
+) -> Counter[tuple[int, str]]:
+    """Abfahrten je (Linie, Kreis) aus stop_times.txt (groß: ohne dict je Zeile gelesen)."""
+    counts: Counter[tuple[int, str]] = Counter()
+    try:
+        raw = zf.open("stop_times.txt")
+    except KeyError:
+        raise FeedError("stop_times.txt fehlt in der Fahrplandatei") from None
+    with raw, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as text:
+        reader = csv.reader(text)
+        header = [h.strip() for h in next(reader, [])]
+        try:
+            i_trip, i_stop = header.index("trip_id"), header.index("stop_id")
+        except ValueError:
+            raise FeedError("stop_times.txt ohne Spalte trip_id oder stop_id") from None
+        i_pick = header.index("pickup_type") if "pickup_type" in header else None
+        width = max(i_trip, i_stop, i_pick or 0)
+        pending: tuple[int, str] | None = (
+            None  # Halt der laufenden Fahrt; zählt erst, wenn ein weiterer folgt
+        )
+        current = ""
+        for values in reader:
+            if len(values) <= width:
+                continue
+            tid = values[i_trip].strip()
+            if tid != current:
+                current, pending = tid, None  # pending war der letzte Halt der vorigen Fahrt (Ankunft)
+            elif pending is not None:
+                counts[pending] += 1
+                pending = None
+            idx = trip_route.get(tid)
+            if idx is None:
+                continue
+            code = stop_district.get(values[i_stop].strip())
+            if code is not None and (i_pick is None or values[i_pick].strip() != "1"):
+                pending = (idx, code)
+    return counts
+
+
+def _date(value: str) -> date:
+    v = value.strip()
+    if len(v) != 8 or not v.isdigit():
+        raise FeedError(f"Datum im Fahrplan nicht lesbar: {v[:20]!r}")
+    try:
+        return date(int(v[:4]), int(v[4:6]), int(v[6:]))
+    except ValueError as exc:
+        raise FeedError(f"Datum im Fahrplan nicht lesbar: {v!r}") from exc
+
+
+def _services(
+    zf: zipfile.ZipFile, today: date, day: date | None
+) -> tuple[set[str], date, date | None, date | None]:
+    """Am Stichtag verkehrende service_id; dazu Stichtag und Gültigkeitszeitraum."""
+    weekly: list[tuple[str, date, date, str]] = []
+    for r in _rows(zf, "calendar.txt", required=False):
+        days = "".join(
+            r.get(k, "0").strip() or "0"
+            for k in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        )
+        weekly.append((r["service_id"], _date(r["start_date"]), _date(r["end_date"]), days))
+    exceptions: list[tuple[str, date, str]] = [
+        (r["service_id"], _date(r["date"]), r.get("exception_type", "").strip())
+        for r in _rows(zf, "calendar_dates.txt", required=False)
+    ]
+    if not weekly and not exceptions:
+        raise FeedError("calendar.txt und calendar_dates.txt fehlen oder sind leer")
+    starts = [w[1] for w in weekly] + [e[1] for e in exceptions]
+    ends = [w[2] for w in weekly] + [e[1] for e in exceptions]
+    valid_from, valid_to = min(starts), max(ends)
+    day = day or pick_day(valid_from, valid_to, today)
+    active = {sid for sid, start, end, days in weekly if start <= day <= end and days[day.weekday()] == "1"}
+    for sid, when, kind in exceptions:
+        if when == day:
+            if kind == "1":
+                active.add(sid)
+            elif kind == "2":
+                active.discard(sid)
+    return active, day, valid_from, valid_to
+
+
+def read_feed(
+    path: Path, today: date, day: date | None = None, districts: dict[str, str] | None = None
+) -> tuple[list[Volume], FeedInfo]:
+    """Abfahrten im Gebiet am Stichtag je (Betreiber, Linie, Kreis), sortiert; sonst FeedError."""
+    area = DISTRICTS if districts is None else districts
+    try:
+        zf = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise FeedError(f"Fahrplandatei nicht lesbar: {exc}") from exc
+    with zf:
+        agencies = {
+            r.get("agency_id", "").strip(): r.get("agency_name", "").strip() for r in _rows(zf, "agency.txt")
+        }
+        single = next(iter(agencies.values())) if len(agencies) == 1 else ""
+
+        stop_district: dict[str, str] = {}
+        total = with_dhid = 0
+        samples: list[str] = []
+        for r in _rows(zf, "stops.txt"):
+            sid = r.get("stop_id", "").strip()
+            total += 1
+            code = district_of(sid)
+            if code is None:
+                if len(samples) < 5:
+                    samples.append(sid)
+                continue
+            with_dhid += 1
+            if code in area:
+                stop_district[sid] = code
+        if not total or with_dhid / total < MIN_DHID_SHARE:
+            raise FeedError(
+                f"Nur {with_dhid} von {total} Haltestellen-IDs mit Kreisschlüssel (de:XXXXX:…) – Format "
+                f"unbekannt, nichts übernommen. Beispiele: {', '.join(samples) or '–'}"
+            )
+
+        active, day, valid_from, valid_to = _services(zf, today, day)
+
+        route_keys: dict[str, int] = {}
+        keys: list[tuple[str, str]] = []
+        for r in _rows(zf, "routes.txt"):
+            agency = agencies.get(r.get("agency_id", "").strip(), single) or "(ohne Betreiber)"
+            line = (r.get("route_short_name") or "").strip() or (r.get("route_long_name") or "").strip()
+            key = (agency, line or r["route_id"].strip())
+            route_keys[r["route_id"].strip()] = len(keys)
+            keys.append(key)
+
+        trip_route: dict[str, int] = {}
+        for r in _rows(zf, "trips.txt"):
+            if r.get("service_id", "").strip() in active:
+                idx = route_keys.get(r.get("route_id", "").strip())
+                if idx is not None:
+                    trip_route[r["trip_id"].strip()] = idx
+
+        counts = _count_departures(zf, trip_route, stop_district)
+
+        warnings = []
+        if any(True for _ in _rows(zf, "frequencies.txt", required=False)):
+            warnings.append("frequencies.txt wird nicht ausgewertet (Fahrten im Takt fehlen in der Zählung)")
+
+    merged: Counter[tuple[str, str, str]] = Counter()
+    for (idx, code), n in counts.items():
+        agency, line = keys[idx]
+        merged[(agency, line, code)] += n
+    out = [Volume(a, ln, c, n) for (a, ln, c), n in merged.items()]
+    out.sort(key=lambda v: (v.agency.casefold(), v.line.casefold(), v.district, v.agency, v.line))
+    info = FeedInfo(
+        day=day,
+        valid_from=valid_from,
+        valid_to=valid_to,
+        stops_total=total,
+        stops_dhid=with_dhid,
+        stops_area=len(stop_district),
+        departures=sum(v.departures for v in out),
+        warnings=tuple(warnings),
+    )
+    return out, info
+
+
+def download(url: str, target: Path, limit: int = MAX_DOWNLOAD_BYTES) -> int:
+    """Datei per https herunterladen (erst .part, dann umbenennen); Größe in Bytes."""
+    if not url.startswith("https://"):
+        raise FeedError("Nur https-Adressen erlaubt")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    size = 0
+    try:
+        with urllib.request.urlopen(url, timeout=120) as resp, part.open("wb") as out:  # noqa: S310 (nur https)
+            while chunk := resp.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise FeedError(f"Download größer als {limit // 1024**2} MB – abgebrochen")
+                out.write(chunk)
+        part.replace(target)
+    except OSError as exc:
+        raise FeedError(f"Download fehlgeschlagen: {exc}") from exc
+    finally:
+        part.unlink(missing_ok=True)
+    return size
+
+
+# --- Datenbank ---
+
+
+def store(conn: sqlite3.Connection, rows: list[Volume], info: FeedInfo, source: str, now: datetime) -> None:
+    """Fahrplanzahlen ersetzen (alles oder nichts)."""
+    meta = {
+        "day": info.day.isoformat(),
+        "valid_from": info.valid_from.isoformat() if info.valid_from else "",
+        "valid_to": info.valid_to.isoformat() if info.valid_to else "",
+        "imported_ts": to_db_ts(now),
+        "source": source,
+        "stops_area": str(info.stops_area),
+        "departures": str(info.departures),
+        "warnings": json.dumps(list(info.warnings), ensure_ascii=False),
+    }
+    with conn:
+        conn.execute("DELETE FROM gtfs_volume")
+        conn.executemany(
+            "INSERT INTO gtfs_volume (agency, line, district, departures) VALUES (?, ?, ?, ?)",
+            [(v.agency, v.line, v.district, v.departures) for v in rows],
+        )
+        conn.execute("DELETE FROM gtfs_meta")
+        conn.executemany("INSERT INTO gtfs_meta (key, value) VALUES (?, ?)", sorted(meta.items()))
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (name,))
+    return bool(row.fetchone()[0])
+
+
+@dataclass(frozen=True)
+class Stored:
+    rows: list[Volume]
+    day: date
+    imported: datetime
+    source: str
+    warnings: tuple[str, ...]
+
+
+def load(conn: sqlite3.Connection) -> Stored | None:
+    """Eingelesener Fahrplan; None, wenn noch keiner eingelesen wurde (oder Datenbank vor Schema 8)."""
+    if not _has_table(conn, "gtfs_meta"):
+        return None
+    meta = {r[0]: r[1] for r in conn.execute("SELECT key, value FROM gtfs_meta ORDER BY key")}
+    if "day" not in meta:
+        return None
+    rows = [
+        Volume(r[0], r[1], r[2], int(r[3]))
+        for r in conn.execute(
+            "SELECT agency, line, district, departures FROM gtfs_volume ORDER BY agency, line, district"
+        )
+    ]
+    return Stored(
+        rows=rows,
+        day=date.fromisoformat(meta["day"]),
+        imported=from_db_ts(meta["imported_ts"]),
+        source=meta.get("source", ""),
+        warnings=tuple(json.loads(meta.get("warnings") or "[]")),
+    )
+
+
+def mapping(conn: sqlite3.Connection) -> dict[str, str]:
+    """Von Hand gepflegte Zuordnung Fahrplan-Betreiber -> Betreiber der Auskunft (IGNORE = nicht zählen)."""
+    if not _has_table(conn, "gtfs_agency_map"):
+        return {}
+    return dict(conn.execute("SELECT agency, operator FROM gtfs_agency_map ORDER BY agency").fetchall())
+
+
+def save_mapping(conn: sqlite3.Connection, new: dict[str, str], now: datetime) -> int:
+    """Zuordnung ersetzen (alles oder nichts, mit Protokoll); Anzahl geänderter Einträge."""
+    old = mapping(conn)
+    changed = {k for k in set(old) | set(new) if old.get(k) != new.get(k)}
+    if not changed:
+        return 0
+    with conn:
+        conn.execute("DELETE FROM gtfs_agency_map")
+        conn.executemany("INSERT INTO gtfs_agency_map (agency, operator) VALUES (?, ?)", sorted(new.items()))
+        conn.execute(
+            "INSERT INTO settings_log (ts, key, old_value, new_value) VALUES (?, ?, ?, ?)",
+            (
+                to_db_ts(now),
+                LOG_MAPPING,
+                json.dumps({k: old.get(k) for k in sorted(changed)}, ensure_ascii=False),
+                json.dumps({k: new.get(k) for k in sorted(changed)}, ensure_ascii=False),
+            ),
+        )
+    log.info("Zuordnung Fahrplan-Betreiber geändert: %d Einträge", len(changed))
+    return len(changed)

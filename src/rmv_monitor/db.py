@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -116,6 +116,26 @@ _MIGRATIONS: dict[int, str] = {
         rms       INTEGER NOT NULL,
         operator  TEXT NOT NULL,
         PRIMARY KEY (itcs, operator)
+    );
+    """,
+    # 8: Soll-Fahrplan (GTFS) für die Abdeckungsquote: Abfahrten je Fahrplan-Betreiber/Linie/Kreis am Stichtag
+    #    (gtfs.py, `rmv-monitor fahrplan`) und Zuordnung Fahrplan-Betreiber -> Betreiber in der Auskunft
+    #    ('' = nicht zählen); Pflege auf der Seite „Abdeckung“.
+    8: """
+    CREATE TABLE gtfs_volume (
+        agency      TEXT NOT NULL,
+        line        TEXT NOT NULL,
+        district    TEXT NOT NULL,
+        departures  INTEGER NOT NULL,
+        PRIMARY KEY (agency, line, district)
+    );
+    CREATE TABLE gtfs_meta (
+        key    TEXT PRIMARY KEY,
+        value  TEXT NOT NULL
+    );
+    CREATE TABLE gtfs_agency_map (
+        agency    TEXT PRIMARY KEY,
+        operator  TEXT NOT NULL
     );
     """,
 }

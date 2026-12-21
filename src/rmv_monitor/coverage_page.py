@@ -1,19 +1,22 @@
 """Dashboard-Seite „Abdeckung“: Wie gut erfassen die abgefragten Haltestellen Betreiber und ITCS-Systeme?
 
-Zahlen aus metrics.py (operator_coverage, coverage_by, stop_coverage); diese Seite ordnet und zeigt nur.
+Zahlen aus metrics.py (operator_coverage, coverage_by, stop_coverage, feed_coverage); diese Seite ordnet und
+zeigt nur. Reiter „RMV-Gebiet“: Abdeckungsquote gegen den Soll-Fahrplan (gtfs.py, `rmv-monitor fahrplan`).
 Reiter „Optimieren“: wo eine weitere Haltestelle hilft, welche Haltestellen nichts Eigenes beitragen und
 welche unverzichtbar sind. Alle Tabellen lassen sich (Streamlit) als CSV herunterladen.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import zlib
 from datetime import datetime
 from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import config, metrics, operators, stops
+from rmv_monitor import config, gtfs, metrics, operators, stops
 
 THIN = "dünn"
 OK = "ok"
@@ -235,9 +238,11 @@ def render(
             "„Betreiber & ITCS verwalten“ einfügen."
         )
 
-    t_opt, t_ops, t_itcs, t_stops, t_unseen = st.tabs(
-        ["Optimieren", "Betreiber", "ITCS", "Haltestellen", f"Nie gemessen ({len(unseen)})"]
+    t_area, t_opt, t_ops, t_itcs, t_stops, t_unseen = st.tabs(
+        ["RMV-Gebiet", "Optimieren", "Betreiber", "ITCS", "Haltestellen", f"Nie gemessen ({len(unseen)})"]
     )
+    with t_area:
+        feed_section(conn, view, states, frozenset() if with_hidden else view.hidden, now, cfg.tz)
     with t_opt:
         _optimize(op_tab, stop_tab, unseen, view)
     with t_ops:
@@ -348,3 +353,224 @@ def _optimize(
             hide_index=True,
             use_container_width=True,
         )
+
+
+AUTO = "(automatisch)"
+IGNORED = "(nicht zählen)"
+FEED_HELP = (
+    "Grundgesamtheit: alle Abfahrten im RMV-Gebiet laut Soll-Fahrplan (DELFI) an einem Werktag. "
+    "**Betreiber gemessen**: Der Betreiber kam im Zeitraum an einer unserer Haltestellen vor – seine "
+    "Echtzeitquote ist damit bekannt, auch für Fahrten anderswo. **Linie gesehen**: strenger, die Linie "
+    "selbst "
+    "kam vor. Lücken: Reiter „Landkreise“ (wo) und „Fahrplan-Betreiber“ (wer)."
+)
+
+
+def _thousands(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def _share(value: float | None) -> float | None:
+    return None if value is None else round(value * 100, 1)
+
+
+_SHARE_COLS = {
+    k: st.column_config.ProgressColumn(k, min_value=0, max_value=100, format="%.1f %%", color="#338ced")
+    for k in ("Betreiber gemessen %", "Linien gesehen %")
+}
+
+
+def district_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
+    """Landkreise: geringste Abdeckung zuerst."""
+    out = [
+        {
+            "Landkreis / Stadt": gtfs.DISTRICTS.get(d.key, d.key),
+            "Abfahrten/Tag": d.departures,
+            "Betreiber gemessen %": _share(d.op_share),
+            "Linien gesehen %": _share(d.line_share),
+            "nicht erfasst (Abfahrten)": d.departures - d.op_covered,
+        }
+        for d in cov.districts
+    ]
+    return sorted(
+        out,
+        key=lambda r: (
+            r["Betreiber gemessen %"] if r["Betreiber gemessen %"] is not None else 101.0,
+            r["Landkreis / Stadt"].casefold(),
+        ),
+    )
+
+
+def agency_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
+    """Fahrplan-Betreiber: nicht gemessene zuerst, darin die mit den meisten Abfahrten."""
+    out = []
+    for m, sh in cov.agencies:
+        out.append(
+            {
+                "Fahrplan-Betreiber": m.agency,
+                "Betreiber in der Auskunft": m.operator or "–",
+                "Zuordnung": "von Hand" if m.manual else "gleicher Name" if m.operator else "keine",
+                "gemessen": "ja" if sh.op_covered else "nein",
+                "Abfahrten/Tag": sh.departures,
+                "Linien gesehen %": _share(sh.line_share),
+            }
+        )
+    return sorted(
+        out, key=lambda r: (r["gemessen"] == "ja", -r["Abfahrten/Tag"], r["Fahrplan-Betreiber"].casefold())
+    )
+
+
+def line_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
+    return [
+        {
+            "Linie": r.line,
+            "Fahrplan-Betreiber": r.agency,
+            "Abfahrten/Tag": r.departures,
+            "Betreiber gemessen": "ja" if r.measured else "nein",
+            "Linie gesehen": "ja" if r.seen else "nein",
+        }
+        for r in cov.lines
+    ]
+
+
+def feed_section(
+    conn: sqlite3.Connection,
+    view: operators.OperatorView,
+    states: list[metrics.TripState],
+    excluded_ops: frozenset[str],
+    now: datetime,
+    tz: Any,
+) -> None:
+    stored = gtfs.load(conn)
+    if stored is None:
+        st.info(
+            "Noch kein Fahrplan eingelesen. Auf dem Server einmal (danach monatlich) ausführen – siehe "
+            "Hilfe bzw. docs/betrieb.md, Abschnitt „Fahrplan für die Abdeckungsquote“:\n\n"
+            "`cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor fahrplan`"
+        )
+        return
+    manual = gtfs.mapping(conn)
+    agencies = sorted({v.agency for v in stored.rows}, key=lambda a: (a.casefold(), a))
+    known = {s.operator for s in states if s.operator} | set(view.systems) | set(view.hidden)
+    matches = metrics.match_agencies(agencies, known, manual, gtfs.IGNORE)
+    cov = metrics.feed_coverage(stored.rows, matches, states, excluded_ops, gtfs.DISTRICTS)
+    t = cov.total
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Betreiber gemessen", f"{_share(t.op_share) or 0:.1f} %".replace(".", ","))
+    c2.metric("Linien gesehen", f"{_share(t.line_share) or 0:.1f} %".replace(".", ","))
+    c3.metric("Abfahrten/Tag laut Fahrplan", _thousands(t.departures))
+    age = (now - stored.imported).days
+    st.caption(
+        f"Fahrplan: Stichtag {stored.day:%d.%m.%Y} (Werktag), eingelesen "
+        f"{stored.imported.astimezone(tz):%d.%m.%Y}"
+        f"{' – älter als 45 Tage, bitte neu einlesen' if age > 45 else ''}. "
+        f"Nicht gezählt: {_thousands(cov.excluded)} Abfahrten (ausgeblendete Betreiber, „nicht zählen“)."
+    )
+    for w in stored.warnings:
+        st.warning(w)
+    st.caption(FEED_HELP)
+
+    t_dist, t_ag, t_lines, t_map = st.tabs(["Landkreise", "Fahrplan-Betreiber", "Linien", "Zuordnung"])
+    with t_dist:
+        st.dataframe(district_rows(cov), hide_index=True, use_container_width=True, column_config=_SHARE_COLS)
+    with t_ag:
+        st.caption(
+            "„keine“ Zuordnung = Name im Fahrplan weicht von der Auskunft ab – im Reiter „Zuordnung“ "
+            "nachtragen, sonst zählt der Betreiber als nicht gemessen."
+        )
+        st.dataframe(agency_rows(cov), hide_index=True, use_container_width=True, column_config=_SHARE_COLS)
+    with t_lines:
+        st.dataframe(line_rows(cov), hide_index=True, use_container_width=True)
+    with t_map:
+        _mapping_editor(conn, cov, manual, known, now)
+
+
+def mapping_table(
+    cov: metrics.FeedCoverage, manual: dict[str, str], auto: dict[str, metrics.AgencyMatch]
+) -> list[dict[str, Any]]:
+    """Zuordnung zum Bearbeiten: ohne Treffer zuerst (dort ist etwas zu tun), dann nach Abfahrten."""
+    out = []
+    for m, sh in cov.agencies:
+        choice = AUTO
+        if m.agency in manual:
+            choice = IGNORED if manual[m.agency] == gtfs.IGNORE else manual[m.agency]
+        found = auto.get(m.agency)
+        out.append(
+            {
+                "Fahrplan-Betreiber": m.agency,
+                "Abfahrten/Tag": sh.departures,
+                "automatisch erkannt": found.operator if found and found.operator else "–",
+                "Zuordnung": choice,
+            }
+        )
+    return sorted(
+        out,
+        key=lambda r: (
+            r["automatisch erkannt"] != "–" or r["Zuordnung"] != AUTO,
+            -r["Abfahrten/Tag"],
+            r["Fahrplan-Betreiber"].casefold(),
+        ),
+    )
+
+
+def editor_key(table: list[dict[str, Any]], manual: dict[str, str]) -> str:
+    """Schlüssel der Bearbeitungstabelle: ändert sich mit Reihenfolge und gespeicherter Zuordnung.
+
+    Streamlit merkt sich Bearbeitungen je Zeilennummer; ändert sich die Reihenfolge (z. B. nach dem Speichern
+    oder anderem Zeitraum), landeten sie sonst beim falschen Fahrplan-Betreiber. Neuer Schlüssel = frische
+    Tabelle (ungespeicherte Eingaben verfallen)."""
+    state = json.dumps([[r["Fahrplan-Betreiber"] for r in table], sorted(manual.items())], ensure_ascii=False)
+    return f"feed_map_{zlib.crc32(state.encode()):08x}"
+
+
+def mapping_from_table(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Tabelle -> von Hand gepflegte Zuordnung (nur Einträge ungleich „automatisch“)."""
+    out = {}
+    for r in rows:
+        choice = r.get("Zuordnung") or AUTO
+        if choice == AUTO:
+            continue
+        out[str(r["Fahrplan-Betreiber"])] = gtfs.IGNORE if choice == IGNORED else str(choice)
+    return out
+
+
+def _mapping_editor(
+    conn: sqlite3.Connection,
+    cov: metrics.FeedCoverage,
+    manual: dict[str, str],
+    known: set[str],
+    now: datetime,
+) -> None:
+    msg = st.session_state.pop("feed_map_msg", None)
+    if msg:
+        st.success(msg)
+    st.caption(
+        "Welcher Betreiber der Auskunft gehört zu welchem Fahrplan-Betreiber? „(automatisch)“ = gleicher "
+        "Name "
+        "(ohne Rechtsform). „(nicht zählen)“ = gehört nicht zur Grundgesamtheit (z. B. Fernverkehr)."
+    )
+    options = [AUTO, IGNORED, *sorted(known | {v for v in manual.values() if v}, key=str.casefold)]
+    auto = metrics.match_agencies([m.agency for m, _s in cov.agencies], known, {})
+    table = mapping_table(cov, manual, auto)
+    edited = st.data_editor(
+        table,
+        hide_index=True,
+        use_container_width=True,
+        disabled=["Fahrplan-Betreiber", "Abfahrten/Tag", "automatisch erkannt"],
+        column_config={
+            "Zuordnung": st.column_config.SelectboxColumn("Zuordnung", options=options, required=True)
+        },
+        key=editor_key(table, manual),
+    )
+    if st.button("Zuordnung speichern", key="feed_map_save"):
+        rows = edited if isinstance(edited, list) else edited.to_dict("records")
+        new = mapping_from_table(rows)
+        # Einträge für Fahrplan-Betreiber, die im aktuellen Fahrplan fehlen, bleiben erhalten
+        current = {r["Fahrplan-Betreiber"] for r in table}
+        new.update({a: op for a, op in manual.items() if a not in current})
+        n = gtfs.save_mapping(conn, new, now)
+        st.session_state["feed_map_msg"] = (
+            f"Zuordnung gespeichert ({n} {'Änderung' if n == 1 else 'Änderungen'})."
+        )
+        st.rerun()

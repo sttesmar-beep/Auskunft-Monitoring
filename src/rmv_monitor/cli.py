@@ -6,7 +6,7 @@ import argparse
 import json
 import logging
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from rmv_monitor import alerts, config, db, metrics
@@ -271,6 +271,56 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_timetable(args: argparse.Namespace) -> int:
+    """Soll-Fahrplan (GTFS) laden und auszählen: Grundgesamtheit der Abdeckungsquote (Seite „Abdeckung“)."""
+    from rmv_monitor import gtfs
+
+    cfg = config.load_config()
+    now = datetime.now(cfg.tz)
+    day = date.fromisoformat(args.stichtag) if args.stichtag else None
+    path = config.db_path()
+    if args.datei:
+        feed, source, temp = Path(args.datei), Path(args.datei).name, False
+    else:
+        url = args.url or gtfs.DEFAULT_URL
+        feed, source, temp = path.parent / "fahrplan.zip", url, True
+        log.info("Fahrplan laden: %s", url)
+        try:
+            size = gtfs.download(url, feed)
+        except gtfs.FeedError as exc:
+            log.error("Fahrplan nicht übernommen: %s", exc)
+            return 1
+        log.info("Fahrplan geladen: %d MB", size // 1024**2)
+    try:
+        rows, info = gtfs.read_feed(feed, now.date(), day)
+    except gtfs.FeedError as exc:
+        log.error("Fahrplan nicht übernommen: %s", exc)
+        return 1
+    finally:
+        if temp:
+            feed.unlink(missing_ok=True)
+    if not rows:
+        log.error("Fahrplan nicht übernommen: keine Abfahrten im RMV-Gebiet am %s", info.day)
+        return 1
+    for w in info.warnings:
+        log.warning("%s", w)
+    with db.opened(path) as conn:
+        gtfs.store(conn, rows, info, source, now)
+    log.info(
+        "Fahrplan übernommen: Stichtag %s, gültig %s bis %s, %d von %d Haltestellen im RMV-Gebiet, "
+        "%d Abfahrten, %d Fahrplan-Betreiber, %d Linien",
+        info.day.strftime("%d.%m.%Y"),
+        info.valid_from.strftime("%d.%m.%Y") if info.valid_from else "?",
+        info.valid_to.strftime("%d.%m.%Y") if info.valid_to else "?",
+        info.stops_area,
+        info.stops_total,
+        info.departures,
+        len({r.agency for r in rows}),
+        len({(r.agency, r.line) for r in rows}),
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rmv-monitor", description="RMV Echtzeit-Monitoring")
     p.add_argument("--log-level", default=None)
@@ -315,6 +365,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--problem", action="append", help="zusätzlicher Punkt „zu prüfen“ (mehrfach)")
     r.add_argument("--hinweis", action="append", help="zusätzliche Zeile unter „Server“ (mehrfach)")
     r.set_defaults(func=cmd_report)
+
+    f = sub.add_parser("fahrplan", help="Soll-Fahrplan (GTFS) laden und für die Abdeckungsquote auszählen")
+    f.add_argument("--url", default=None, help="https-Adresse der GTFS-Datei (Standard: DELFI über gtfs.de)")
+    f.add_argument("--datei", default=None, help="vorhandene GTFS-Zip-Datei statt Download")
+    f.add_argument("--stichtag", default=None, help="JJJJ-MM-TT (Standard: nächster Mittwoch)")
+    f.set_defaults(func=cmd_timetable)
 
     n = sub.add_parser("notify", help="Betriebsmeldung per Mail senden")
     n.add_argument("subject")

@@ -12,6 +12,7 @@ Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -651,3 +652,155 @@ def stop_coverage(states: Iterable[TripState], days: float, stop_ids: Iterable[s
             )
         )
     return out
+
+
+# Abdeckungsquote im RMV-Gebiet: Grundgesamtheit = Abfahrten laut Soll-Fahrplan am Stichtag (gtfs.py).
+# „Betreiber gemessen“: Fahrplan-Betreiber, dessen Betreiber im Zeitraum an einer Haltestelle vorkam (ein
+# Betreiber nutzt in seinem Gebiet in der Regel ein ITCS; seine Quote gilt dann auch, wo wir nicht messen).
+# „Linie gesehen“: strenger, die Linie selbst kam im Zeitraum vor (Name ohne Verkehrsmittel verglichen).
+_LEGAL_FORMS = frozenset(
+    {"gmbh", "mbh", "ag", "kg", "co", "ohg", "gbr", "ug", "se", "ev", "haftungsbeschränkt", "kgaa"}
+)
+_LINE_PREFIX = re.compile(r"^(?:bus|str|tram|alt|ast|ruf)\s*(?=\S)", re.IGNORECASE)
+
+
+def norm_operator(name: str) -> str:
+    """Betreibername zum Vergleichen: ohne Rechtsform, Satzzeichen, Groß-/Kleinschreibung."""
+    text = re.sub(r"\be\.\s?k\.?", " ", name.casefold()).replace("&", " und ").replace("+", " ")
+    tokens = re.sub(r"[^\w]+", " ", text).split()
+    return " ".join(t for t in tokens if t not in _LEGAL_FORMS)
+
+
+def norm_line(line: str) -> str:
+    """Liniennummer zum Vergleichen: „Bus 50“, „BusGI-21“, „50“ -> „50“, „gi-21“."""
+    return "".join(_LINE_PREFIX.sub("", line.strip()).casefold().split())
+
+
+@dataclass(frozen=True)
+class FeedShare:
+    """Abfahrten laut Fahrplan und wie viele davon erfasst sind."""
+
+    key: str
+    departures: int
+    op_covered: int  # Betreiber im Zeitraum gemessen
+    line_covered: int  # Linie im Zeitraum gesehen
+
+    @property
+    def op_share(self) -> float | None:
+        return self.op_covered / self.departures if self.departures else None
+
+    @property
+    def line_share(self) -> float | None:
+        return self.line_covered / self.departures if self.departures else None
+
+
+@dataclass(frozen=True)
+class AgencyMatch:
+    """Fahrplan-Betreiber -> Betreiber in der Auskunft."""
+
+    agency: str
+    operator: str | None  # None = keine Entsprechung
+    manual: bool  # von Hand zugeordnet (sonst gleicher Name erkannt)
+    ignored: bool  # von Hand „nicht zählen“
+
+
+@dataclass(frozen=True)
+class LineCoverage:
+    agency: str
+    line: str
+    operator: str | None
+    departures: int
+    measured: bool  # Betreiber gemessen
+    seen: bool  # Linie gesehen
+
+
+@dataclass(frozen=True)
+class FeedCoverage:
+    total: FeedShare
+    districts: list[FeedShare]  # key = Kreisschlüssel, Reihenfolge wie übergeben
+    agencies: list[tuple[AgencyMatch, FeedShare]]  # meiste Abfahrten zuerst
+    lines: list[LineCoverage]  # meiste Abfahrten zuerst
+    excluded: int  # Abfahrten nicht gezählt („nicht zählen“ oder ausgeblendeter Betreiber)
+
+
+def match_agencies(
+    agencies: Iterable[str], known: Iterable[str], manual: dict[str, str], ignore: str = ""
+) -> dict[str, AgencyMatch]:
+    """Zuordnung: von Hand gepflegt geht vor, sonst gleicher Name (normiert); bei mehreren Treffern der erste
+    nach Alphabet."""
+    by_norm: dict[str, str] = {}
+    for op in sorted(set(known), key=lambda k: (k.casefold(), k)):
+        by_norm.setdefault(norm_operator(op), op)
+    out = {}
+    for agency in agencies:
+        if agency in manual:
+            op = manual[agency]
+            out[agency] = AgencyMatch(agency, op if op != ignore else None, True, op == ignore)
+        else:
+            out[agency] = AgencyMatch(agency, by_norm.get(norm_operator(agency)), False, False)
+    return out
+
+
+def feed_coverage(
+    volume: Iterable[Any],
+    matches: dict[str, AgencyMatch],
+    states: Iterable[TripState],
+    excluded_ops: frozenset[str],
+    districts: Iterable[str],
+) -> FeedCoverage:
+    """Abdeckungsquote je Kreis, Fahrplan-Betreiber und Linie. `volume`: gtfs.Volume (agency, line, district,
+    departures); `states`: gemessene Fahrten im Zeitraum (ohne ausgeblendete Betreiber, wie angezeigt)."""
+    seen_ops: set[str] = set()
+    seen_lines: set[tuple[str, str]] = set()
+    for s in states:
+        seen_ops.add(s.operator)
+        seen_lines.add((s.operator, norm_line(s.line)))
+    per_district: dict[str, list[int]] = {d: [0, 0, 0] for d in districts}
+    per_agency: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
+    per_line: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+    excluded = 0
+    for v in volume:
+        m = matches.get(v.agency) or AgencyMatch(v.agency, None, False, False)
+        if m.ignored or (m.operator is not None and m.operator in excluded_ops):
+            excluded += v.departures
+            continue
+        measured = m.operator is not None and m.operator in seen_ops
+        seen = measured and (m.operator, norm_line(v.line)) in seen_lines
+        add = (v.departures, v.departures if measured else 0, v.departures if seen else 0)
+        for cell in (
+            per_district.setdefault(v.district, [0, 0, 0]),
+            per_agency[v.agency],
+            per_line[(v.agency, v.line)],
+        ):
+            for i, n in enumerate(add):
+                cell[i] += n
+
+    def share(key: str, c: list[int]) -> FeedShare:
+        return FeedShare(key, c[0], c[1], c[2])
+
+    total = share("RMV-Gebiet", [sum(c[i] for c in per_district.values()) for i in range(3)])
+    agencies = sorted(
+        ((matches.get(a) or AgencyMatch(a, None, False, False), share(a, c)) for a, c in per_agency.items()),
+        key=lambda t: (-t[1].departures, t[0].agency.casefold(), t[0].agency),
+    )
+    lines = sorted(
+        (
+            LineCoverage(
+                agency=a,
+                line=ln,
+                operator=(matches.get(a) or AgencyMatch(a, None, False, False)).operator,
+                departures=c[0],
+                measured=c[1] > 0,
+                seen=c[2] > 0,
+            )
+            for (a, ln), c in per_line.items()
+        ),
+        key=lambda r: (-r.departures, r.agency.casefold(), r.line.casefold(), r.agency, r.line),
+    )
+    return FeedCoverage(
+        total=total,
+        districts=[share(d, c) for d, c in per_district.items()],
+        agencies=agencies,
+        lines=lines,
+        excluded=excluded,
+    )

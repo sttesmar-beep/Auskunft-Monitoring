@@ -148,6 +148,20 @@ oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Be
   Fahrten, zuletzt gesehen; sortierbar per Klick auf die Spalte, Download als CSV über das Symbol oben rechts.
   Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.
 - **Nie gemessen:** Betreiber aus der ITCS-Zuordnung, die im Zeitraum an keiner Haltestelle vorkamen.
+- **RMV-Gebiet (Abdeckungsquote):** Welcher Anteil **aller Abfahrten im RMV-Gebiet** laut Soll-Fahrplan
+  (DELFI, ein Werktag, 4 kreisfreie Städte und 16 Landkreise in Hessen) ist erfasst?
+  - **Betreiber gemessen** = der Betreiber kam im Zeitraum an einer unserer Haltestellen vor. Ein Betreiber
+    nutzt in seinem Gebiet in der Regel ein ITCS; seine Echtzeitquote ist damit auch für Fahrten bekannt, an
+    deren Haltestellen wir nicht messen. Das ist die Hauptzahl.
+  - **Linien gesehen** = strenger, die Linie selbst kam vor (Liniennummer ohne „Bus“ usw. verglichen).
+  - Reiter **Landkreise** (wo fehlt Abdeckung, geringste zuerst), **Fahrplan-Betreiber** (wer fehlt, nicht
+    gemessene mit den meisten Abfahrten zuerst), **Linien**, **Zuordnung**.
+  - **Zuordnung:** Fahrplan und Auskunft nennen Betreiber manchmal verschieden. „(automatisch)“ = gleicher Name
+    ohne Rechtsform und Satzzeichen. Sonst den Betreiber der Auskunft auswählen oder „(nicht zählen)“
+    (z. B. Fernverkehr, gehört nicht zur Grundgesamtheit) und speichern; Änderungen stehen im Protokoll.
+    Ausgeblendete Betreiber zählen nicht zur Grundgesamtheit (mit Haken oben wieder).
+  - Den Fahrplan liest der Server monatlich ein (`docs/betrieb.md`, „Fahrplan für die Abdeckungsquote“); Stichtag
+    und Stand stehen über den Tabellen.
 Zahlen aus `metrics.py` (dieselben Fahrten und Quoten wie in der Übersicht).
 
 ## Betreiber & ITCS verwalten
