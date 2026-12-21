@@ -1,8 +1,8 @@
 """Dashboard-Seite „Alarme & Benachrichtigung“.
 
-Aufbau: Kurzübersicht, dann Reiter Alarme (je Alarmart eine Karte mit Erklärung, Regel als Satz und den
-eigenen Werten, in drei Gruppen) · Meldewege (Mail/Teams, Empfänger, Tests) · Messbetrieb (Takt,
-Betriebszeit) · Protokoll (Änderungen, Zurücksetzen mit Bestätigung).
+Aufbau: Kurzübersicht (Tabelle), dann Reiter Alarme (je Alarmart eine Karte mit Erklärung hinter „?“,
+Regel als Satz und den eigenen Werten, in drei Gruppen) · Meldewege (Mail/Teams, Empfänger, Tests) ·
+Messbetrieb (Takt, Betriebszeit) · Protokoll (Änderungen, Zurücksetzen mit Bestätigung).
 
 „aktiv“ ist der einzige Ausschalter. Regeln, die in monitor.toml über 0 abgeschaltet sind, erscheinen als
 „nicht aktiv“; beim Einschalten wird ein sinnvoller Wert vorgeschlagen. Gespeichert wird über
@@ -252,11 +252,6 @@ def is_active(kind: str, values: dict[str, Any], off_kinds: tuple[str, ...] | li
     return kind not in off_kinds and (zero is None or values[zero] > 0)
 
 
-def _channels(kind: str, a: config.AlertConfig) -> str:
-    ways = [name for name, kinds in (("Mail", a.mail_kinds), ("Teams", a.teams_kinds)) if kind in kinds]
-    return " + ".join(ways) if ways else "nur Dashboard"
-
-
 _WHEN = {
     "no_rt_all": lambda a: f"nach {a.no_rt_all_minutes} min",
     "no_rt_stop": lambda a: f"nach {a.no_rt_stop_minutes} min",
@@ -270,28 +265,33 @@ _WHEN = {
 }
 
 
-def summary(cfg: config.Config) -> list[str]:
-    """Kurzübersicht: je aktiver Alarmart „Name – wann – wohin“, zuletzt „Aus: …“."""
+def overview_rows(cfg: config.Config) -> list[dict[str, str]]:
+    """Kurzübersicht als Tabelle: je Alarmart aktiv, wann und wohin; abgeschaltete zuletzt."""
     a = cfg.alerts
     values = settings.current_values(cfg)
-    lines, off = [], []
+    on_rows, off_rows = [], []
     for g in GROUPS:
         for c in g.cards:
             label = alerts.KIND_LABELS[c.kind]
             if not is_active(c.kind, values, a.off_kinds):
-                off.append(label)
+                off_rows.append({"Alarm": label, "aktiv": "aus", "wann": "–", "Mail": "", "Teams": ""})
             elif c.kind == "outage_line":
                 n = len(a.watched_lines)
-                lines.append(
-                    f"{label} – {n} Linie{'' if n == 1 else 'n'} überwacht (Meldewege je Linie)"
-                    if n
-                    else f"{label} – keine Linie überwacht"
+                when = f"{n} Linie{'' if n == 1 else 'n'} überwacht" if n else "keine Linie überwacht"
+                on_rows.append(
+                    {"Alarm": label, "aktiv": "ja", "wann": when, "Mail": "je Linie", "Teams": "je Linie"}
                 )
             else:
-                lines.append(f"{label} – {_WHEN[c.kind](a)} – {_channels(c.kind, a)}")
-    if off:
-        lines.append("Aus: " + ", ".join(off))
-    return lines
+                on_rows.append(
+                    {
+                        "Alarm": label,
+                        "aktiv": "ja",
+                        "wann": _WHEN[c.kind](a),
+                        "Mail": "✓" if c.kind in a.mail_kinds else "",
+                        "Teams": "✓" if c.kind in a.teams_kinds else "",
+                    }
+                )
+    return on_rows + off_rows
 
 
 # --- Streamlit ---
@@ -346,7 +346,7 @@ def _card(card: Card, current: dict[str, Any], a: config.AlertConfig, interval: 
     out: dict[str, Any] = {}
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns([5, 1, 1, 1])
-        c1.markdown(f"**{alerts.KIND_LABELS[kind]}**")
+        c1.markdown(f"**{alerts.KIND_LABELS[kind]}**", help=card.meaning)
         on = c2.checkbox("aktiv", value=is_active(kind, current, a.off_kinds), key=f"on_{kind}")
         hint = "je Linie bei der Linie einstellen" if per_line else None
         out["mail"] = c3.checkbox(
@@ -364,7 +364,6 @@ def _card(card: Card, current: dict[str, Any], a: config.AlertConfig, interval: 
             help=hint,
         )
         out["on"] = on
-        st.caption(card.meaning)
         shown = dict(current)
         if card.fields:
             cols = st.columns(3)
@@ -426,9 +425,8 @@ def render(conn: sqlite3.Connection, file_cfg: config.Config, now: datetime) -> 
     st.subheader("Alarme & Benachrichtigung")
     if msg:
         {"success": st.success, "error": st.error}[msg[0]](msg[1])
-    with st.container(border=True):
-        st.markdown("**Kurzübersicht – was wird wann wohin gemeldet**")
-        st.markdown("\n".join(f"- {line}" for line in summary(eff)))
+    st.markdown("**Kurzübersicht – was wird wann wohin gemeldet**")
+    ui.table(overview_rows(eff))
     tab_alarms, tab_ways, tab_schedule, tab_log = st.tabs(["Alarme", "Meldewege", "Messbetrieb", "Protokoll"])
     with tab_alarms:
         _alarms_tab(conn, file_cfg, eff, current, now)

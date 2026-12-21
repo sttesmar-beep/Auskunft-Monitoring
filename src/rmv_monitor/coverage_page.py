@@ -168,13 +168,7 @@ def summary(
 def render(
     conn: sqlite3.Connection, cfg: config.Config, entries: list[stops.StopEntry], now: datetime
 ) -> None:
-    st.header("Abdeckung")
-    st.caption(
-        "Wie gut erfassen die abgefragten Haltestellen die Betreiber und ITCS-Systeme? „Dünn“ = an "
-        "weniger Haltestellen oder mit weniger Fahrten je Tag als unten eingestellt – dort kann ein "
-        "Ausfall unbemerkt bleiben oder ein Alarm auf wenigen Fahrten beruhen. Jede Tabelle lässt sich über "
-        "das Symbol oben rechts als CSV herunterladen."
-    )
+    st.header("Abdeckung", help=INTRO_HELP)
     c1, c2, c3, c4 = st.columns([3, 2, 2, 3], vertical_alignment="bottom")
     days = c1.radio(
         "Zeitraum",
@@ -235,8 +229,8 @@ def render(
             "„Betreiber & ITCS verwalten“ einfügen."
         )
 
-    t_area, t_opt, t_ops, t_itcs, t_stops, t_unseen = st.tabs(
-        ["RMV-Gebiet", "Optimieren", "Betreiber", "ITCS", "Haltestellen", f"Nie gemessen ({len(unseen)})"]
+    t_area, t_opt, t_ops, t_itcs, t_unseen = st.tabs(
+        ["RMV-Gebiet", "Optimieren", "Betreiber", "ITCS", f"Nie gemessen ({len(unseen)})"]
     )
     with t_area:
         feed_section(conn, view, states, frozenset() if with_hidden else view.hidden, now, cfg.tz, all_states)
@@ -250,13 +244,6 @@ def render(
             ui.table(itcs_tab, _QUOTE_COL)
         else:
             st.info("Keine ITCS-Zuordnung gepflegt.")
-    with t_stops:
-        st.caption(
-            "**unverzichtbar**: mindestens ein Betreiber kommt nur hier vor · **ersetzbar**: eine andere "
-            "Haltestelle erfasst alle Betreiber von hier · **teilt Betreiber**: Betreiber kommen auch "
-            "anderswo vor, aber keine einzelne Haltestelle deckt alle ab."
-        )
-        ui.table(stop_tab, _QUOTE_COL)
     with t_unseen:
         st.caption("Betreiber aus der ITCS-Zuordnung, die im Zeitraum an keiner Haltestelle vorkamen.")
         ui.table(
@@ -346,6 +333,13 @@ def _optimize(
 
 AUTO = "(automatisch)"
 IGNORED = "(nicht zählen)"
+INTRO_HELP = (
+    "Wie gut erfassen die abgefragten Haltestellen die Betreiber und ITCS-Systeme? „Dünn“ = an weniger "
+    "Haltestellen oder mit weniger Fahrten je Tag als eingestellt – dort kann ein Ausfall unbemerkt bleiben "
+    "oder ein Alarm auf wenigen Fahrten beruhen. Je Haltestelle (Beitrag, Linien nur hier): Seite "
+    "„Haltestellen“. "
+    "Jede Tabelle lässt sich über das Symbol oben rechts als CSV herunterladen."
+)
 FEED_HELP = (
     "Grundgesamtheit: alle Abfahrten im RMV-Gebiet laut Soll-Fahrplan (DELFI) an einem Werktag. "
     "**Linie gesehen**: Die Linie fuhr im Zeitraum an einer unserer Haltestellen ab (gleiche Liniennummer an "
@@ -461,8 +455,8 @@ def feed_section(
     t = cov.total
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("Betreiber gemessen", f"{_share(t.op_share) or 0:.1f} %".replace(".", ","))
-    c2.metric("Linien gesehen", f"{_share(t.line_share) or 0:.1f} %".replace(".", ","))
+    c1.metric("Betreiber gemessen", f"{_share(t.op_share) or 0:.1f} %".replace(".", ","), help=FEED_HELP)
+    c2.metric("Linien gesehen", f"{_share(t.line_share) or 0:.1f} %".replace(".", ","), help=FEED_HELP)
     c3.metric("Abfahrten/Tag laut Fahrplan", _thousands(t.departures))
     age = (now - stored.imported).days
     st.caption(
@@ -479,7 +473,6 @@ def feed_section(
             "einlesen: `cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor "
             "fahrplan`"
         )
-    st.caption(FEED_HELP)
 
     t_dist, t_ag, t_lines, t_map = st.tabs(["Landkreise", "Fahrplan-Betreiber", "Linien", "Zuordnung"])
     with t_dist:

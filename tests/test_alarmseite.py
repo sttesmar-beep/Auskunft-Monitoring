@@ -88,12 +88,23 @@ def test_summary_lists_active_kinds_and_channels() -> None:
         off_kinds=("never_rt",),
         watched_lines=(WatchedLine("Bus 4 · VGO", 45, 2, True, False),),
     )
-    lines = alarm_page.summary(Config(stops=(), alerts=a))
-    text = "\n".join(lines)
-    assert "Keine Echtzeit an allen Haltestellen – nach 15 min – Mail + Teams" in text
-    assert "Ausfall Echtzeit Betreiber – nach 30 min – nur Dashboard" in text
-    assert "Ausfall Echtzeit Linie – 1 Linie überwacht" in text
-    assert lines[-1].startswith("Aus: ") and "Quote niedrig" in lines[-1] and "Nie Echtzeit" in lines[-1]
+    rows = {r["Alarm"]: r for r in alarm_page.overview_rows(Config(stops=(), alerts=a))}
+    assert rows["Keine Echtzeit an allen Haltestellen"] == {
+        "Alarm": "Keine Echtzeit an allen Haltestellen",
+        "aktiv": "ja",
+        "wann": "nach 15 min",
+        "Mail": "✓",
+        "Teams": "✓",
+    }
+    assert (rows["Ausfall Echtzeit Betreiber"]["Mail"], rows["Ausfall Echtzeit Betreiber"]["Teams"]) == (
+        "",
+        "",
+    )
+    assert rows["Ausfall Echtzeit Linie"]["wann"] == "1 Linie überwacht"
+    order = [r["aktiv"] for r in alarm_page.overview_rows(Config(stops=(), alerts=a))]
+    assert order == sorted(order, key=lambda x: x == "aus")  # abgeschaltete zuletzt
+    off = {k for k, r in rows.items() if r["aktiv"] == "aus"}
+    assert {"Quote niedrig", "Nie Echtzeit (Anbindung fehlt?)"} <= off
 
 
 # --- Bedienung im Browser-Test ---
@@ -105,7 +116,9 @@ def test_page_has_tabs_cards_and_summary(cfg: Config) -> None:
     assert not at.exception, at.exception
     assert [t.label for t in at.tabs] == ["Alarme", "Meldewege", "Messbetrieb", "Protokoll"]
     md = " ".join(m.value for m in [*at.markdown, *at.caption])
-    assert "Kurzübersicht" in md and "Das Echtzeitsystem liefert" in md
+    assert "Kurzübersicht" in md and "Das Echtzeitsystem liefert" not in md  # Erklärung hinter „?“
+    assert any("Das Echtzeitsystem liefert" in (m.proto.help or "") for m in at.markdown)
+    assert "Alarm" in at.dataframe[0].value.columns  # Kurzübersicht als Tabelle
     assert any(e.label.startswith("Hinweise zur Datenqualität") for e in at.expander)
     # Quote niedrig ist aus (Schwelle 0): Feld ausgegraut, mit sinnvollem Wert statt 0
     assert not at.checkbox(key="on_low_quote").value

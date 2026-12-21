@@ -116,7 +116,6 @@ def test_page(cfg: Config, conn: sqlite3.Connection) -> None:
         "Optimieren",
         "Betreiber",
         "ITCS",
-        "Haltestellen",
         "Nie gemessen (1)",
     ]
     frames = [d.value for d in at.dataframe]

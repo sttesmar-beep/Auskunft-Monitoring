@@ -155,14 +155,14 @@ Vier Reiter:
     Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
 ## Abdeckung
-Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`): Wie gut erfassen die abgefragten Haltestellen die
+Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`; Erklärungen hinter den „?“): Wie gut erfassen die abgefragten Haltestellen die
 Betreiber und ITCS-Systeme? Zeitraum 1, 7 oder 14 Tage (Standard 7). **Dünn** = an weniger als 2 Haltestellen
 oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Betreiber zählen nur mit Haken.
 - **Optimieren:** (1) dünn abgedeckte Betreiber, rms-RBL zuerst – hier hilft eine weitere Haltestelle;
   (2) Haltestellen **ohne eigenen Beitrag** (alle ihre Betreiber erfasst eine andere Haltestelle vollständig)
   mit der Messzeit, die Weglassen sparen würde; (3) **unverzichtbare** Haltestellen (einziger Messpunkt für
   mindestens einen Betreiber).
-- **Betreiber / ITCS / Haltestellen:** Tabellen mit Haltestellen, Fahrten je Tag, Echtzeitquote, Stunden mit
+- **Betreiber / ITCS:** Tabellen mit Haltestellen, Fahrten je Tag, Echtzeitquote, Stunden mit
   Fahrten, zuletzt gesehen; sortierbar per Klick auf die Spalte, Download als CSV über das Symbol oben rechts.
   Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.
 - **Nie gemessen:** Betreiber aus der ITCS-Zuordnung, die im Zeitraum an keiner Haltestelle vorkamen.
@@ -204,9 +204,9 @@ Seite **„Betreiber & ITCS verwalten“** (direkt: `…/rmv-monitor?seite=betre
 
 ## Alarme & Benachrichtigung einstellen
 Im Dashboard links in der Seitenleiste die Seite **„Alarme & Benachrichtigung“** wählen (direkt: `…/rmv-monitor?seite=alarme`).
-Oben steht die **Kurzübersicht**: je Alarmart in einer Zeile, wann sie meldet und wohin (Mail, Teams oder
-nur Dashboard); ausgeschaltete Alarmarten stehen in der letzten Zeile „Aus: …“. Darunter vier Reiter:
-- **Alarme**: je Alarmart eine Karte mit Erklärung, den Häkchen **aktiv**, **Mail** und **Teams**, den Werten
+Oben steht die **Kurzübersicht** als Tabelle: je Alarmart aktiv, wann sie meldet und wohin (✓ bei Mail bzw.
+Teams; ohne Haken nur im Dashboard); ausgeschaltete Alarmarten stehen unten. Darunter vier Reiter:
+- **Alarme**: je Alarmart eine Karte (Erklärung hinter dem „?“ am Namen) mit den Häkchen **aktiv**, **Mail** und **Teams**, den Werten
   und der Regel als Satz mit den eingestellten Werten („Alarm, wenn …“). Die Karten sind in drei Gruppen
   geordnet: **Echtzeitsystem** (die eigentliche Aufgabe), **Messung** (funktioniert der Monitor selbst?) und
   **Hinweise zur Datenqualität** (eingeklappt, standardmäßig nicht per Mail). „aktiv“ ist der einzige
