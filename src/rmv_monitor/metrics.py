@@ -621,6 +621,8 @@ class StopCoverage:
     per_day: float
     only_here: tuple[str, ...]  # Betreiber, die nur hier vorkamen (Haltestelle unverzichtbar)
     covered_by: tuple[str, ...]  # andere Haltestellen, die jede für sich alle Betreiber von hier erfassen
+    lines: int = 0  # verschiedene Linien (Betreiber + Liniennummer)
+    lines_only_here: int = 0  # davon nur an dieser abgefragten Haltestelle gesehen
 
 
 def stop_coverage(states: Iterable[TripState], days: float, stop_ids: Iterable[str]) -> list[StopCoverage]:
@@ -635,6 +637,11 @@ def stop_coverage(states: Iterable[TripState], days: float, stop_ids: Iterable[s
     for sid, ops in ops_at.items():
         for op in ops:
             where[op].add(sid)
+    lines_at = {sid: {(s.operator, norm_line(s.line)) for s in items} for sid, items in per_stop.items()}
+    line_where: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for sid, keys in lines_at.items():
+        for k in keys:
+            line_where[k].add(sid)
     out = []
     for sid in sorted(set(stop_ids) | set(per_stop)):
         ops = ops_at.get(sid, set())
@@ -650,6 +657,8 @@ def stop_coverage(states: Iterable[TripState], days: float, stop_ids: Iterable[s
                     sorted((op for op in ops if where[op] == {sid}), key=lambda k: (k.casefold(), k))
                 ),
                 covered_by=tuple(others),
+                lines=len(lines_at.get(sid, ())),
+                lines_only_here=sum(1 for k in lines_at.get(sid, ()) if line_where[k] == {sid}),
             )
         )
     return out

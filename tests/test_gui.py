@@ -117,3 +117,28 @@ def test_small_head_and_grouped_navigation() -> None:
     bookmark = _app("alarme")  # Lesezeichen öffnet die Seite in der Gruppe „Einstellen“
     assert current_page(bookmark) == "Alarme & Benachrichtigung"
     assert bookmark.sidebar.radio(key="nav_auswerten").value is None
+
+
+def test_name_key_german_order() -> None:
+    names = [
+        "Zeppelinstraße",
+        "Ärztehaus",
+        "abend",
+        "Oberursel",
+        "Öko",
+        "Strasse",
+        "Straße",
+        "Apotheke",
+        "Äpfel",
+    ]
+    assert sorted(names, key=ui.name_key) == [
+        "abend",
+        "Äpfel",  # wie „Apfel“: vor „Apotheke“
+        "Apotheke",
+        "Ärztehaus",
+        "Oberursel",
+        "Öko",
+        "Strasse",
+        "Straße",
+        "Zeppelinstraße",
+    ]

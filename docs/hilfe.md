@@ -125,24 +125,34 @@ Abfahrtsorte zeigen nur Zeilen ab einer Mindestzahl Fahrten (Standard 20, Feld d
 Zeilen steht dabei) und sind nach Fahrten ohne Echtzeit sortiert, meiste zuerst.
 „Messungen 24 h“ zeigt, ob der Abruf funktioniert (Quelle `net` = HAFAS-Daten, `dom` = Textauswertung).
 
-## Haltestellen verwalten
-Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen (direkt: `…/rmv-monitor?seite=haltestellen`):
-- **Hinzufügen:** nur den Namen eintragen, **genau** wie er in der RMV-Auskunft als Vorschlag erscheint
-  (z. B. „Wiesbaden Hauptbahnhof“). Bei der nächsten Messung (spätestens nach einem Takt) sucht der Collector den
-  Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“
-  (nach drei Takten auch gelb in der Übersicht); dann den Eintrag löschen und mit dem richtigen Namen neu anlegen.
-- **Deaktivieren/Aktivieren:** deaktivierte Haltestellen werden nicht mehr gemessen und zählen für keinen Alarm;
-  der Verlauf bleibt erhalten.
-- **Löschen** (mit Haken „Ja, wirklich löschen“): die Haltestelle wird nicht mehr gemessen und verschwindet aus
-  Liste und Ampel. Ihre **Messdaten bleiben erhalten** (Quoten der Vergangenheit stimmen weiter), und
-  `monitor.toml` legt sie nicht wieder an. Wird derselbe Name neu angelegt, kommt sie mit HAFAS-ID und Verlauf
-  zurück. Haltestellen ohne HAFAS-ID (z. B. Tippfehler) werden ganz entfernt.
-- **Alarme beim Deaktivieren/Löschen:** laufende Alarme dieser Haltestelle werden **still beendet** (keine
-  OK-Mail, denn die Echtzeit ist ja nicht wieder da); im Reiter „Alarme 7 Tage“ steht als Grund
-  „beendet (Haltestelle entfernt)“. Sind danach weniger als 2 Haltestellen aktiv, endet auch „Keine Echtzeit an
-  allen Haltestellen“ still.
-- Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
-  Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
+## Haltestellen
+Im Dashboard links in der Seitenleiste die Seite **„Haltestellen“** wählen (direkt: `…/rmv-monitor?seite=haltestellen`).
+Vier Reiter:
+- **Je Haltestelle** (letzte 7 Tage, ohne ausgeblendete Betreiber): Echtzeitquote, Fahrten je Tag, Linien, davon
+  **nur hier** gesehen, Betreiber nur hier, letzte Messung und der **Beitrag** in Worten („einzige Haltestelle
+  für 2 Betreiber und 6 Linien“ oder „nichts Eigenes“ = Kandidat zum Tauschen). Eine Linie = Betreiber +
+  Liniennummer (ohne „Bus“ usw.).
+- **Karte:** Punkt je aktiver Haltestelle (Lage aus der Auskunft), Farbe nach Echtzeitquote der letzten 7 Tage:
+  grün ab der Vergleichsquote der Alarme (Standard 80 %), gelb ab 50 %, sonst rot, grau ohne Fahrten. Maus auf
+  den Punkt zeigt Name, Quote und Beitrag. Die Kartenbilder lädt der Browser von CARTO (OpenStreetMap-Daten).
+- **Letzte Messung:** Status, Abfahrten und Messdauer je Haltestelle nach der letzten Messung.
+- **Verwalten:**
+  - **Hinzufügen:** nur den Namen eintragen, **genau** wie er in der RMV-Auskunft als Vorschlag erscheint
+    (z. B. „Wiesbaden Hauptbahnhof“). Bei der nächsten Messung (spätestens nach einem Takt) sucht der Collector den
+    Namen wie ein Fahrgast und übernimmt die HAFAS-ID. Passt kein Vorschlag genau, steht der Grund unter „Hinweis“
+    (nach drei Takten auch gelb in der Übersicht); dann den Eintrag löschen und mit dem richtigen Namen neu anlegen.
+  - **Deaktivieren/Aktivieren:** deaktivierte Haltestellen werden nicht mehr gemessen und zählen für keinen Alarm;
+    der Verlauf bleibt erhalten.
+  - **Löschen** (mit Haken „Ja, wirklich löschen“): die Haltestelle wird nicht mehr gemessen und verschwindet aus
+    Liste und Ampel. Ihre **Messdaten bleiben erhalten** (Quoten der Vergangenheit stimmen weiter), und
+    `monitor.toml` legt sie nicht wieder an. Wird derselbe Name neu angelegt, kommt sie mit HAFAS-ID und Verlauf
+    zurück. Haltestellen ohne HAFAS-ID (z. B. Tippfehler) werden ganz entfernt.
+  - **Alarme beim Deaktivieren/Löschen:** laufende Alarme dieser Haltestelle werden **still beendet** (keine
+    OK-Mail, denn die Echtzeit ist ja nicht wieder da); im Reiter „Alarme 7 Tage“ steht als Grund
+    „beendet (Haltestelle entfernt)“. Sind danach weniger als 2 Haltestellen aktiv, endet auch „Keine Echtzeit an
+    allen Haltestellen“ still.
+  - Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
+    Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
 ## Abdeckung
 Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`): Wie gut erfassen die abgefragten Haltestellen die

@@ -31,6 +31,7 @@ from rmv_monitor import (
     report,
     settings,
     stops,
+    stops_page,
     ui,
 )
 
@@ -563,7 +564,6 @@ def _flash(kind: str, text: str) -> None:
 def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
     """Haltestellen hinzufügen (nur Name), aktivieren/deaktivieren, löschen (Messdaten bleiben)."""
     msg = st.session_state.pop("stop_msg", None)
-    st.subheader("Haltestellen verwalten")
     with st.container():
         if msg:
             {"success": st.success, "error": st.error}[msg[0]](msg[1])
@@ -770,11 +770,18 @@ def main() -> None:
     with db.opened(path) as conn:  # legt die Datenbank an, falls der Collector noch nie lief
         stops.effective(conn, file_cfg)  # Haltestellen aus monitor.toml übernehmen (jede Seite)
         if page == "haltestellen":
-            manage_stops(conn, datetime.now(tz))
-            lights = stop_lights(conn, stops.list_stops(conn), tz, datetime.now(tz))
-            if lights:
-                st.markdown("**Status je Haltestelle (letzte Messung)**")
-                ui.table(lights)
+            now = datetime.now(tz)
+            eff, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
+            t_last, t_manage = stops_page.render(conn, eff, stops.list_stops(conn), now)
+            with t_manage:
+                manage_stops(conn, now)
+            with t_last:
+                lights = stop_lights(conn, stops.list_stops(conn), tz, now)
+                if lights:
+                    st.caption("Status je Haltestelle nach ihrer letzten Messung.")
+                    ui.table(lights)
+                else:
+                    st.info("Keine aktive Haltestelle.")
             return
         if page == "alarme":
             alarm_page.render(conn, file_cfg, datetime.now(tz))
