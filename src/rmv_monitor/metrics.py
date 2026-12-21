@@ -1008,6 +1008,22 @@ def suggest_stops(
     grid: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)
     for lon, lat in lines_at:
         grid[(int(lon // (2 * cell)), int(lat // cell))].append((lon, lat))
+    done: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)  # gemessene Orte, ebenso
+    for lon, lat in measured:
+        done[(int(lon // (2 * cell)), int(lat // cell))].append((lon, lat))
+
+    def near(
+        index: dict[tuple[int, int], list[tuple[float, float]]], lon: float, lat: float
+    ) -> list[tuple[float, float]]:
+        gx, gy = int(lon // (2 * cell)), int(lat // cell)
+        return [
+            c
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            for c in index.get((gx + dx, gy + dy), ())
+            if _distance_m(lon, lat, *c) <= radius_m
+        ]
+
     groups: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
     for n in stop_names:
         name = clean_stop_name(n.name)
@@ -1017,15 +1033,9 @@ def suggest_stops(
     for key, coords in groups.items():
         lon = sum(c[0] for c in coords) / len(coords)
         lat = sum(c[1] for c in coords) / len(coords)
-        if any(_distance_m(lon, lat, *m) <= radius_m for m in measured):
+        if near(done, lon, lat):
             continue
-        gx, gy = int(lon // (2 * cell)), int(lat // cell)
-        places = set(coords) & lines_at.keys()
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                places |= {
-                    c for c in grid.get((gx + dx, gy + dy), ()) if _distance_m(lon, lat, *c) <= radius_m
-                }
+        places = (set(coords) & lines_at.keys()) | set(near(grid, lon, lat))
         found: Counter[tuple[str, str]] = Counter()
         for c in places:
             found.update(lines_at[c])

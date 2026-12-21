@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -190,6 +190,11 @@ _MIGRATIONS: dict[int, str] = {
         PRIMARY KEY (lon, lat)
     );
     """,
+    # 12: Messungen und ihre Abfahrten verknüpfen (metrics.stop_runs): ohne Index baute SQLite bei jedem
+    #     Seitenaufruf einen Hilfsindex über alle Abfahrten (Übersicht/Haltestellen je 1–5 s).
+    12: """
+    CREATE INDEX departures_run ON departures(run_id);
+    """,
 }
 
 
@@ -200,7 +205,11 @@ def to_db_ts(dt: datetime) -> str:
 
 
 def from_db_ts(value: str) -> datetime:
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    """Zeitpunkt aus der Datenbank (immer „JJJJ-MM-TTThh:mm:ssZ“). fromisoformat statt strptime: 30-mal
+    schneller (Übersicht liest über 100.000 Zeitpunkte je Aufruf); andere Formate bleiben ein Fehler."""
+    if len(value) != 20 or value[10] != "T" or value[19] != "Z":
+        raise ValueError(f"Zeitpunkt nicht im Format JJJJ-MM-TTThh:mm:ssZ: {value!r}")
+    return datetime.fromisoformat(value)
 
 
 def connect(path: Path, readonly: bool = False) -> sqlite3.Connection:

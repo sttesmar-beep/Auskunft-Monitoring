@@ -180,9 +180,19 @@ oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Be
      von 200 m (wie die Abfahrtstafel). Schrittweise: jede Zeile zählt nur, was die Zeilen darüber nicht schon
      bringen; ein dünner Betreiber zählt, bis er mit den Abfahrten laut Fahrplan die Schwelle erreicht. Der Name kommt aus dem Fahrplan (gtfs.de) und weicht oft vom Vorschlag der RMV-Auskunft ab
      (z. B. „F Hauptbahnhof Südseite“) – vor dem Anlegen in der Auskunft den genauen Namen nachsehen. Linien, die
-     die Auskunft nie zeigt (z. B. Fernbusse), unter „RMV-Gebiet“ → „Zuordnung“ auf „nicht zählen“ setzen;
+     die Auskunft nie zeigt (z. B. Fernbusse), unter „RMV-Gebiet“ → „Zuordnung“ auf „nicht zählen“ setzen.
+     **Direkt anlegen:** Zeile anklicken (Kästchen links) → Feld „Name in der RMV-Auskunft“ (mit dem
+     Fahrplannamen vorbelegt, änderbar) → „Haltestelle anlegen“. Die HAFAS-ID ermittelt der Collector bei der
+     nächsten Messung; erst danach zählt die neue Haltestelle in den Vorschlägen als gemessen;
   5. **Tauschpaare:** je gemeinsam weglassbare Haltestelle der nächste Vorschlag aus 4 – gleiche Messzeit,
-     mehr Nutzen („gewinnt“: erstmals gemessen, stärkt dünne, neue Linien).
+     mehr Nutzen („gewinnt“: erstmals gemessen, stärkt dünne, neue Linien). **Tauschen:** Paar anklicken, Namen
+     prüfen, Haken setzen → „Tauschen“: die neue Haltestelle wird angelegt und die alte **deaktiviert** (nicht
+     gelöscht; Verlauf bleibt, unter „Haltestellen“ → „Verwalten“ wieder aktivierbar). Gibt es den Namen schon,
+     passiert nichts – die alte bleibt aktiv.
+
+  Die Seiten rechnen mit dem Stand der letzten vollen Minute und merken sich das Ergebnis: ein Seitenwechsel
+  dauert dann unter einer Sekunde. Neue Messungen erscheinen ab der nächsten Minute, Änderungen an Haltestellen
+  und Einstellungen sofort.
 - **Betreiber / ITCS:** Tabellen mit Haltestellen, Fahrten je Tag, Echtzeitquote, Stunden mit
   Fahrten, zuletzt gesehen; sortierbar per Klick auf die Spalte, Download als CSV über das Symbol oben rechts.
   Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.

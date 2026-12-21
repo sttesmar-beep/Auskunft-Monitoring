@@ -49,12 +49,31 @@ def quote_column(label: str) -> Any:
     )
 
 
+def _text(v: object) -> object:
+    if isinstance(v, float):
+        return f"{v:g}".replace(".", ",")
+    return str(v) if _is_number(v) else v
+
+
+def mixed_as_text(rows: Any) -> Any:
+    """Spalten mit Zahlen und Text (z. B. „–“ für fehlend) ganz als Text: Streamlit wandelt sie sonst selbst
+    um und schreibt bei jedem Aufruf eine Warnung ins Log. Anzeige gleich, Kommazahlen deutsch."""
+    if not isinstance(rows, Sequence) or not rows or not all(isinstance(r, Mapping) for r in rows):
+        return rows
+    mixed = set()
+    for k in {k for r in rows for k in r}:
+        values = [r.get(k) for r in rows if r.get(k) is not None]
+        if any(_is_number(v) for v in values) and any(isinstance(v, str) for v in values):
+            mixed.add(k)
+    if not mixed:
+        return rows
+    return [{k: _text(v) if k in mixed else v for k, v in r.items()} for r in rows]
+
+
 def table(rows: Any, column_config: Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
     """st.dataframe ohne Index, volle Breite, Zahlen deutsch formatiert; eigene Spalten gehen vor."""
     config = {**number_columns(rows), **(column_config or {})}
-    return st.dataframe(
-        rows, hide_index=True, use_container_width=True, column_config=config or None, **kwargs
-    )
+    return st.dataframe(mixed_as_text(rows), hide_index=True, column_config=config or None, **kwargs)
 
 
 _HEAD_CSS = (

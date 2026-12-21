@@ -22,6 +22,7 @@ import streamlit as st
 from rmv_monitor import (
     alarm_page,
     alerts,
+    cache,
     config,
     coverage_page,
     db,
@@ -544,7 +545,7 @@ def _history(days: list[tuple[date, metrics.QuoteRow]]) -> None:
         )
         .properties(height=260)
     )
-    st.altair_chart(chart, use_container_width=True)
+    st.altair_chart(chart, width="stretch")
     st.caption(
         "Echtzeitquote je Tag (Messungen 0–24 Uhr), mit den Filtern links; ohne den heutigen Tag. "
         "Die Tageswerte bleiben erhalten, wenn alte Messdaten gelöscht werden."
@@ -857,7 +858,7 @@ def main() -> None:
     with db.opened(path) as conn:  # legt die Datenbank an, falls der Collector noch nie lief
         stops.effective(conn, file_cfg)  # Haltestellen aus monitor.toml übernehmen (jede Seite)
         if page == "haltestellen":
-            now = datetime.now(tz)
+            now = cache.stand(datetime.now(tz))
             eff, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
             t_last, t_manage = stops_page.render(conn, eff, stops.list_stops(conn), now)
             with t_manage:
@@ -878,7 +879,7 @@ def main() -> None:
             return
         if page == "abdeckung":
             eff, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
-            coverage_page.render(conn, eff, stops.list_stops(conn), datetime.now(tz))
+            coverage_page.render(conn, eff, stops.list_stops(conn), cache.stand(datetime.now(tz)))
             return
         cfg, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
         entries = stops.list_stops(conn)
@@ -1024,14 +1025,15 @@ def _group_page(
     """Seite „Betreiber“ bzw. „ITCS“: Alarmblock und Wabe über die volle Breite (letzte 60 min)."""
     until = now + timedelta(seconds=1)
     with db.opened(path, readonly=True) as conn:
+        tok = cache.token(conn, now)
         recent = [
             s
-            for s in metrics.trip_states(conn, now - metrics.GROUP_WINDOW, until, horizon_min, ops)
+            for s in cache.trip_states(conn, tok, now - metrics.GROUP_WINDOW, until, horizon_min, ops)
             if s.stop_id in wanted
         ]
         seen = [
             s
-            for s in metrics.trip_states(conn, now - metrics.GROUP_SEEN, until, horizon_min, ops)
+            for s in cache.trip_states(conn, tok, now - metrics.GROUP_SEEN, until, horizon_min, ops)
             if s.stop_id in wanted
         ]
         active = alerts.active_alerts(conn)
@@ -1057,7 +1059,7 @@ def overview(
     Mit ``group`` ("Betreiber"/"ITCS") stattdessen die Seite mit der Wabe je Betreiber bzw. ITCS-System.
     """
     tz = cfg.tz
-    now = datetime.now(tz)
+    now = cache.stand(datetime.now(tz))
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
     for key in SHARED_FILTERS:  # Streamlit vergisst Werte von Feldern, die eine Seite nicht zeigt
         if key in st.session_state:
@@ -1128,10 +1130,13 @@ def overview(
         return
 
     with db.opened(path, readonly=True) as conn:
-        states = [s for s in metrics.trip_states(conn, since, until, h, ops) if s.stop_id in wanted]
+        tok = cache.token(conn, now)
+        states = [s for s in cache.trip_states(conn, tok, since, until, h, ops) if s.stop_id in wanted]
         recent = [
             s
-            for s in metrics.trip_states(conn, now - metrics.GROUP_WINDOW, now + timedelta(seconds=1), h, ops)
+            for s in cache.trip_states(
+                conn, tok, now - metrics.GROUP_WINDOW, now + timedelta(seconds=1), h, ops
+            )
             if s.stop_id in wanted
         ]
         active = alerts.active_alerts(conn)
@@ -1152,7 +1157,7 @@ def overview(
         heat_days = 1 if st.session_state.get("heat_range", "24 h") == "24 h" else 7
         heat_states = [
             s
-            for s in metrics.trip_states(conn, *metrics.window(now, heat_days), h, ops)
+            for s in cache.trip_states(conn, tok, *metrics.window(now, heat_days), h, ops)
             if s.stop_id in wanted
         ]
         total = metrics.overall(states)
@@ -1186,7 +1191,7 @@ def overview(
     if heat:
         tab_chart, tab_table = st.tabs(["Heatmap", "Tabelle"])
         with tab_chart:
-            st.altair_chart(heatmap_chart(heat, baseline, _dark(), heat_days), use_container_width=True)
+            st.altair_chart(heatmap_chart(heat, baseline, _dark(), heat_days), width="stretch")
             st.caption(
                 f"Grau = um die Vergleichsquote ({_pct(baseline)}), rot = darunter, blau = darüber. "
                 f"Gestrichelt: weniger als {HEAT_MIN_TRIPS} Fahrten (keine Aussage). Sollzeit-Stunde, "

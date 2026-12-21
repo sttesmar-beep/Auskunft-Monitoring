@@ -195,6 +195,10 @@ erst dann kennt er die Namen der Fahrplan-Haltestellen (gut 18.000 im Gebiet) un
 (Einlesen ca. 45 s); bis dahin zeigt
 „Abdeckung“ → „Optimieren“ einen Hinweis.
 
+Das Update auf Schema 12 legt einen Index über die Abfahrten an (`departures_run`, schnellere Seiten). Bei
+30 Tagen Messdaten dauert das einmalig unter einer Minute (Probe: 1,3 Mio. Abfahrten in 0,6 s); das Update wartet darauf, Messung und Dashboard
+starten danach normal.
+
 Danach auf der Seite „Abdeckung“ → „RMV-Gebiet“ → „Fahrplan-Betreiber“ nachsehen, welche Betreiber „keine“
 Zuordnung haben (Name im Fahrplan anders als in der Auskunft), und sie im Reiter „Zuordnung“ nachtragen.
 

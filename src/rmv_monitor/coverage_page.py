@@ -12,13 +12,14 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import config, db, gtfs, metrics, operators, stops, ui
+from rmv_monitor import cache, config, db, gtfs, metrics, operators, stops, ui
 
 THIN = "dünn"
 OK = "ok"
@@ -225,7 +226,9 @@ def render(
 
     since, until = metrics.window(now, days)
     ops = metrics.OpFilter() if with_hidden else metrics.OpFilter(exclude=view.hidden)
-    all_states = metrics.trip_states(conn, since, until, cfg.metrics.horizon_min, metrics.OpFilter())  # alle
+    tok = cache.token(conn, now)
+    base = (since, until, cfg.metrics.horizon_min, with_hidden)  # wovon die Fahrten abhängen
+    all_states = cache.trip_states(conn, tok, since, until, cfg.metrics.horizon_min, metrics.OpFilter())
     states = [s for s in all_states if ops.keep(s.operator)]
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
     active = [e.hafas_id for e in entries if e.active and e.hafas_id]
@@ -248,7 +251,11 @@ def render(
     durations = metrics.mean_durations(conn, since)
     joint = metrics.spare_stops(states, spare_order(stop_cov, durations, names))
     stop_tab = stop_rows(stop_cov, names, durations, frozenset(joint))
-    feed = feed_data(conn, view, states, frozenset() if with_hidden else view.hidden, all_states)
+    feed = cache.memo(
+        tok,
+        ("feed", *base),
+        lambda: feed_data(conn, view, states, frozenset() if with_hidden else view.hidden, all_states),
+    )
 
     st.markdown(summary(op_tab, itcs_tab, stop_tab, len(unseen)))  # nur Zahlen
     if not view.has_itcs:
@@ -282,6 +289,10 @@ def render(
                 min_stops,
                 min_per_day,
             ),
+            lambda key, compute: cache.memo(tok, (*base, min_stops, min_per_day, *key), compute),
+            conn,
+            {e.hafas_id: e.rowid for e in entries if e.hafas_id},
+            now,
         )
     with t_ops:
         ui.table(op_tab, _QUOTE_COL)
@@ -490,7 +501,16 @@ def _swap(
     known_names: list[str],
     places: list[tuple[float, float]],
     goals: metrics.SuggestGoals | None = None,
+    remember: Callable[[tuple[Any, ...], Callable[[], Any]], Any] = lambda _key, compute: compute(),
+    conn: sqlite3.Connection | None = None,
+    rowids: dict[str, int] | None = None,
+    now: datetime | None = None,
 ) -> None:
+    """Abschnitte 4 und 5; `remember(key, compute)`: Zwischenspeicher der Seite (cache.memo).
+    Mit `conn`, `rowids` (HAFAS-ID → Haltestelle) und `now`: Zeile anklicken → anlegen bzw. tauschen."""
+    msg = st.session_state.pop(_MSG_KEY, None)
+    if msg:
+        {"success": st.success, "error": st.error}[msg[0]](msg[1])
     st.markdown(
         f"**4. Neue Haltestelle** – die {metrics.SUGGEST_LIMIT} Orte, an denen eine weitere Haltestelle die "
         "Messung am meisten verbessert"
@@ -511,19 +531,32 @@ def _swap(
     )
     by = c2.radio("Reihenfolge", [BY_DATA, BY_LINES], horizontal=True, key="cov_suggest_order")
     unseen = {(ln.agency, ln.line): ln.departures for ln in feed.cov.lines if not ln.seen}
-    sugg = metrics.suggest_stops(
-        feed.stored.stop_lines,
-        feed.stored.stop_names,
-        unseen,
-        known_names,
-        None if pick == ALL_DISTRICTS else pick,
-        skip_places=places,
-        goals=goals if by == BY_DATA else None,
+    sugg: list[metrics.StopSuggestion] = remember(
+        ("suggest", pick, by),
+        lambda: metrics.suggest_stops(
+            feed.stored.stop_lines,
+            feed.stored.stop_names,
+            unseen,
+            known_names,
+            None if pick == ALL_DISTRICTS else pick,
+            skip_places=places,
+            goals=goals if by == BY_DATA else None,
+        ),
     )
     if not sugg:
         st.success("Keine Fahrplan-Haltestelle mit nicht gesehenen Linien gefunden.")
         return
-    ui.table(suggestion_rows(sugg))
+    round_ = st.session_state.get(_ROUND_KEY, 0)  # neuer Schlüssel nach jeder Aktion: Auswahl aufheben
+    can_write = conn is not None and now is not None
+    event = ui.table(
+        suggestion_rows(sugg),
+        **_selectable(can_write, f"cov_sugg_sel_{round_}"),
+    )
+    picked = _selected(event, len(sugg))
+    if conn is not None and now is not None and picked is not None:
+        _add_form(conn, sugg[picked], now)
+    elif can_write:
+        st.caption("Zeile anklicken (Kästchen links), um die Haltestelle anzulegen.")
     st.caption(
         "Reihenfolge „gültige Daten“: zuerst Betreiber/ITCS, die hier erstmals gemessen würden, dann "
         "dünne (Schwelle oben auf der Seite), die einen Messpunkt dazubekommen – jeweils rms-RBL zuerst –, "
@@ -538,14 +571,98 @@ def _swap(
         f"({min(len(spare), len(sugg))})"
     )
     if spare:
-        ui.table(swap_rows(spare, sugg, durations, spare_ids))
+        pairs = swap_rows(spare, sugg, durations, spare_ids)
+        event = ui.table(
+            pairs,
+            **_selectable(can_write, f"cov_swap_sel_{round_}"),
+        )
+        picked = _selected(event, len(pairs))
+        old = (rowids or {}).get(spare_ids[picked]) if picked is not None else None
+        if conn is not None and now is not None and picked is not None and old is not None:
+            _swap_form(conn, old, spare[picked], sugg[picked], now)
         st.caption(
             "Gleiche Messzeit, mehr Nutzen: links geht nichts verloren (gemeinsam weglassbar), rechts kommt "
-            "dazu, was Vorschlag 4 bringt. Vorschlag in der RMV-Auskunft prüfen, dann auf der Seite "
-            "„Haltestellen“ → Verwalten anlegen und die alte löschen."
+            "dazu, was Vorschlag 4 bringt. Paar anklicken → „Tauschen“: die neue Haltestelle wird angelegt, "
+            "die alte deaktiviert (nicht gelöscht, Verlauf bleibt; auf der Seite „Haltestellen“ → Verwalten "
+            "wieder aktivierbar). Den Namen vorher in der RMV-Auskunft prüfen."
         )
     else:
         st.caption("Keine Haltestelle ist ohne Verlust weglassbar – neue Haltestellen nur zusätzlich.")
+
+
+_MSG_KEY = "cov_stop_msg"
+_ROUND_KEY = "cov_stop_round"
+RMV_NAME_LABEL = "Name in der RMV-Auskunft"
+RMV_NAME_HELP = (
+    "Genau wie im Vorschlag der RMV-Auskunft (Eingabefeld „Von“) – der Fahrplanname weicht manchmal ab. "
+    "Die HAFAS-ID ermittelt der Collector bei der nächsten Messung."
+)
+
+
+def _selectable(on: bool, key: str) -> dict[str, Any]:
+    """Zusatzangaben für ui.table: eine Zeile anklickbar (nur mit Schreibzugriff)."""
+    return {"on_select": "rerun", "selection_mode": "single-row", "key": key} if on else {}
+
+
+def _selected(event: Any, size: int) -> int | None:
+    """Gewählte Zeile einer Tabelle mit Auswahl (st.dataframe on_select), sonst None."""
+    try:
+        rows = list(event.selection.rows)
+    except AttributeError:
+        return None
+    return rows[0] if rows and 0 <= rows[0] < size else None
+
+
+def add_suggested(conn: sqlite3.Connection, name: str, now: datetime) -> tuple[str, str]:
+    """Vorschlag als Haltestelle anlegen; Rückgabe (Art, Meldung) für st.success/st.error."""
+    try:
+        entry = stops.add_stop(conn, name, now)
+    except stops.StopError as exc:
+        return ("error", str(exc))
+    if entry.hafas_id:
+        return ("success", f"„{entry.name}“ wiederhergestellt (HAFAS-ID {entry.hafas_id}, mit Verlauf).")
+    return (
+        "success",
+        f"„{entry.name}“ angelegt – die HAFAS-ID ermittelt der Collector bei der nächsten Messung.",
+    )
+
+
+def swap_stop(conn: sqlite3.Connection, old_rowid: int, new_name: str, now: datetime) -> tuple[str, str]:
+    """Tausch: neue Haltestelle anlegen, dann die alte deaktivieren (nicht löschen). Scheitert das Anlegen,
+    bleibt die alte unverändert aktiv."""
+    kind, text = add_suggested(conn, new_name, now)
+    if kind != "success":
+        return (kind, text)
+    old = stops.get(conn, old_rowid)
+    stops.set_active(conn, old_rowid, False, now)
+    return ("success", f"{text} „{old.name}“ deaktiviert (Verlauf bleibt).")
+
+
+def _done(result: tuple[str, str]) -> None:
+    """Meldung merken, Auswahl aufheben, Seite neu aufbauen."""
+    st.session_state[_MSG_KEY] = result
+    st.session_state[_ROUND_KEY] = st.session_state.get(_ROUND_KEY, 0) + 1
+    st.rerun()
+
+
+def _add_form(conn: sqlite3.Connection, s: metrics.StopSuggestion, now: datetime) -> None:
+    with st.form(f"cov_add_{s.name}", border=True):
+        name = st.text_input(RMV_NAME_LABEL, s.name, max_chars=stops.NAME_MAX, help=RMV_NAME_HELP)
+        if st.form_submit_button("Haltestelle anlegen", type="primary"):
+            _done(add_suggested(conn, name, now))
+
+
+def _swap_form(
+    conn: sqlite3.Connection, old_rowid: int, old_name: str, s: metrics.StopSuggestion, now: datetime
+) -> None:
+    with st.form(f"cov_swap_{old_rowid}_{s.name}", border=True):
+        name = st.text_input(RMV_NAME_LABEL, s.name, max_chars=stops.NAME_MAX, help=RMV_NAME_HELP)
+        sure = st.checkbox(f"Ja, „{old_name}“ deaktivieren und die neue Haltestelle anlegen")
+        if st.form_submit_button("Tauschen", type="primary"):
+            if sure:
+                _done(swap_stop(conn, old_rowid, name, now))
+            else:
+                _done(("error", "Bitte den Tausch erst mit dem Haken bestätigen."))
 
 
 AUTO = "(automatisch)"
@@ -805,7 +922,6 @@ def _mapping_editor(
     edited = st.data_editor(
         table,
         hide_index=True,
-        use_container_width=True,
         disabled=["Fahrplan-Betreiber", "Abfahrten/Tag", "automatisch erkannt"],
         column_config={
             "Zuordnung": st.column_config.SelectboxColumn("Zuordnung", options=options, required=True)

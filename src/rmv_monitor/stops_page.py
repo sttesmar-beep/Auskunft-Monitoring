@@ -10,7 +10,7 @@ from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import config, db, metrics, stops, ui
+from rmv_monitor import cache, config, db, metrics, stops, ui
 
 DAYS = 7
 # Farben wie die Waben: grün ab der Vergleichsquote der Alarme, gelb ab der Hälfte, sonst rot; grau = nichts
@@ -144,7 +144,9 @@ def render(
     """Reiter „Je Haltestelle“ und „Karte“; gibt die Reiter für „Letzte Messung“ und „Verwalten“ zurück."""
     st.header("Haltestellen")
     since, until = metrics.window(now, DAYS)
-    states = metrics.trip_states(conn, since, until, cfg.metrics.horizon_min)
+    states = cache.trip_states(
+        conn, cache.token(conn, now), since, until, cfg.metrics.horizon_min, metrics.default_filter(conn)
+    )
     active = [e.hafas_id for e in entries if e.active and e.hafas_id]
     coverage = {c.stop_id: c for c in metrics.stop_coverage(states, DAYS, active)}
     last = {r.stop_id: r.run_ts for r in metrics.recent_runs(conn, now - timedelta(days=DAYS))}
@@ -164,7 +166,7 @@ def render(
             entries, coverage, positions(db.load_places(conn)), cfg.alerts.outage_baseline_quote
         )
         if points:
-            st.pydeck_chart(deck(points), use_container_width=True, height=520)
+            st.pydeck_chart(deck(points), height=520)
             st.caption(
                 f"Farbe = Echtzeitquote der letzten {DAYS} Tage: grün ab "
                 f"{cfg.alerts.outage_baseline_quote * 100:.0f} %, gelb ab {MID_QUOTE * 100:.0f} %, "
