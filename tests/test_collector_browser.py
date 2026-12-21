@@ -459,3 +459,19 @@ def test_two_lanes_with_real_browser(fast_cfg: Config, caplog: pytest.LogCapture
     assert caplog.text.count("Cookie-Dialog bestätigt") == 4
     assert "(2 gleichzeitig)" in caplog.text and "Messstrang ausgefallen" not in caplog.text
     assert "Startsperre" not in caplog.text  # die Sperre wurde jedes Mal nach dem Cookie-Dialog frei
+
+
+def test_search_button_busy_for_three_seconds(fast_cfg: Config) -> None:
+    """Server 21.12.: „SUCHEN“ war nach dem Vorschlag kurz nicht bereit („scroll_into_view_if_needed:
+    Timeout … exceeded“, 6 von 5728 Messungen). Bis 4 s Wartezeit gilt die Messung."""
+    body = (DATA_DIR / "stationboard.json").read_text(encoding="utf-8")
+    busy = (
+        "li.onclick = () => { gewaehlt = loc.extId; e.target.value = loc.name; ul.innerHTML = ''; "
+        # Knopf bleibt da (Rolle), ist aber 3 s lang nicht sichtbar
+        "const b = document.getElementById('suchen'); b.style.cssText = 'width:0;height:0;padding:0;"
+        "border:0;overflow:hidden'; setTimeout(() => { b.style.cssText = ''; }, 3000); };"
+    )
+    original = "li.onclick = () => { gewaehlt = loc.extId; e.target.value = loc.name; ul.innerHTML = ''; };"
+    assert original in SEARCH_HTML
+    res = _collect(fast_cfg, _hook(200, body, html=SEARCH_HTML.replace(original, busy)))
+    assert res.ok and res.source == "net" and len(res.departures) == 6, res.error

@@ -207,6 +207,11 @@ class _Capture:
         ]
 
 
+# „SUCHEN“ ist nach dem Vorschlag auf rmv.de manchmal kurz nicht bereit (Server 21.12.2026: 6 von 5728
+# Messungen mit 2 s abgebrochen); darum etwas länger warten als bei den übrigen Klicks.
+SEARCH_BUTTON_TIMEOUT_MS = 4000
+
+
 def _click_button(page: Page, label: str) -> bool:
     """Sichtbaren Knopf mit genau dieser Beschriftung ins Bild scrollen und klicken."""
     btn = page.get_by_role("button", name=label, exact=True)
@@ -323,8 +328,8 @@ def _search_stop(page: Page, stop: Stop, timeout_s: float) -> None:
     search = page.get_by_role("button", name=re.compile(r"^\s*suchen\s*$", re.IGNORECASE))
     if not search.count():
         raise RuntimeError("Knopf „SUCHEN“ nicht gefunden")
-    search.first.scroll_into_view_if_needed(timeout=2000)
-    search.first.click(timeout=2000)
+    search.first.scroll_into_view_if_needed(timeout=SEARCH_BUTTON_TIMEOUT_MS)
+    search.first.click(timeout=SEARCH_BUTTON_TIMEOUT_MS)
 
 
 class _Steps:
