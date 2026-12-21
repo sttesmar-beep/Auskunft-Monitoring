@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from rmv_monitor import db, operators
 from rmv_monitor.config import Config
 from rmv_monitor.db import RunResult
-from tests.helpers import TZ, dep
+from tests.helpers import TZ, dep, go
 from tests.test_dashboard import APP, _app
 
 OP_RMS = "Verkehrsgesellschaft Gießen mbH"
@@ -91,8 +91,8 @@ def test_wabe_switch_filter_and_hidden(cfg: Config, conn: sqlite3.Connection) ->
     assert not at.exception, at.exception
     assert any("Daten aus 1 Haltestellen · 3 Betreiber · 2 ITCS-Systeme" in c.value for c in at.caption)
 
-    assert "Betreiber" in at.sidebar.radio(key="page").options
-    at.sidebar.radio(key="page").set_value("Betreiber").run()
+    assert "Betreiber" in at.sidebar.radio(key="nav_auswerten").options
+    go(at, "Betreiber")
     assert not at.exception, at.exception
     assert at.query_params["seite"] in (["betreiber-wabe"], "betreiber-wabe")
     html = _wabe(at)
@@ -100,7 +100,7 @@ def test_wabe_switch_filter_and_hidden(cfg: Config, conn: sqlite3.Connection) ->
         html.count('class="hex ') == 3 and "In-der-City-Bus &quot;50%&quot; _;" in html and "ITCS 22" in html
     )
 
-    at.sidebar.radio(key="page").set_value("ITCS").run()
+    go(at, "ITCS")
     html = _wabe(at)
     assert (
         "22 - ese" in html and "2 - vgf" in html and "ohne Zuordnung" in html and "rms-RBL (im Haus)" in html
@@ -110,8 +110,8 @@ def test_wabe_switch_filter_and_hidden(cfg: Config, conn: sqlite3.Connection) ->
     assert not at.exception, at.exception
     html = _wabe(at)
     assert html.count('class="hex ') == 1 and "22 - ese" in html and "ohne Zuordnung" not in html
-    at.sidebar.radio(key="page").set_value("Übersicht").run()  # Filter bleibt beim Seitenwechsel
-    at.sidebar.radio(key="page").set_value("Betreiber").run()
+    go(at, "Übersicht")  # Filter bleibt beim Seitenwechsel
+    go(at, "Betreiber")
     assert not at.exception, at.exception
     assert at.sidebar.radio(key="rms_filter").value == operators.RMS_ONLY
     assert OP_EXT.replace('"', "&quot;") not in _wabe(at)

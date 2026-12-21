@@ -12,7 +12,7 @@ from streamlit.testing.v1 import AppTest
 from rmv_monitor import dashboard, db, stops
 from rmv_monitor.config import Config
 from rmv_monitor.db import RunResult
-from tests.helpers import TZ, dep
+from tests.helpers import TZ, current_page, dep, go
 
 APP = str(Path(dashboard.__file__))
 
@@ -163,7 +163,7 @@ def test_dashboard_add_deactivate_remove(cfg: Config) -> None:
     assert any("Messdaten bleiben erhalten" in m.value for m in at.success)
     with db.opened(path, readonly=True) as conn:
         assert stops.list_stops(conn) == []
-    at.sidebar.radio(key="page").set_value("Übersicht").run()  # Hinweis steht auf der Übersicht
+    go(at, "Übersicht")  # Hinweis steht auf der Übersicht
     assert any("Keine aktive Haltestelle" in i.value for i in at.info)
 
 
@@ -443,27 +443,25 @@ def test_dashboard_pages_in_sidebar(cfg: Config) -> None:
     """Einstellungen auf eigenen Seiten (Auswahl in der Seitenleiste); Übersicht ohne Einstellungen."""
     at = _app()
     assert not at.exception, at.exception
-    nav = at.sidebar.radio(key="page")
-    assert nav.options == [
-        "Übersicht",
-        "Betreiber",
-        "ITCS",
-        "Abdeckung",
-        "Haltestellen",
-        "Betreiber & ITCS verwalten",
-        "Alarme & Benachrichtigung",
-    ]
-    assert nav.value == "Übersicht"
+    look, edit = at.sidebar.radio(key="nav_auswerten"), at.sidebar.radio(key="nav_einstellen")
+    assert (look.label, look.options) == ("Auswerten", ["Übersicht", "Betreiber", "ITCS", "Abdeckung"])
+    assert (edit.label, edit.options) == (
+        "Einstellen",
+        ["Haltestellen", "Betreiber & ITCS verwalten", "Alarme & Benachrichtigung"],
+    )
+    assert (look.value, edit.value) == ("Übersicht", None)  # in der anderen Gruppe nichts gewählt
     assert not at.expander and not any(b.key in ("test_mail", "delete_stop") for b in at.button)
     assert any(d.label == "Zeitraum (Sollzeit)" for d in at.sidebar.date_input)  # Filter nur hier
 
-    nav.set_value("Alarme & Benachrichtigung").run()
+    go(at, "Alarme & Benachrichtigung")
+    assert current_page(at) == "Alarme & Benachrichtigung"
+    assert at.sidebar.radio(key="nav_auswerten").value is None
     assert not at.exception, at.exception
     assert at.query_params["seite"] == ["alarme"] or at.query_params["seite"] == "alarme"
     assert at.button(key="test_mail") and not at.sidebar.date_input
 
-    at.sidebar.radio(key="page").set_value("Haltestellen").run()
+    go(at, "Haltestellen")
     assert at.text_input(key="new_stop_name") and not any(b.key == "test_mail" for b in at.button)
 
     unknown = _app("gibt-es-nicht")  # unbekannte Seite: Übersicht statt Fehler
-    assert not unknown.exception and unknown.sidebar.radio(key="page").value == "Übersicht"
+    assert not unknown.exception and current_page(unknown) == "Übersicht"

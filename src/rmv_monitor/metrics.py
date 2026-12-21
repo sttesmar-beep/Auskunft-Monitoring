@@ -809,7 +809,9 @@ def feed_coverage(
     line_ops: dict[tuple[str, str], frozenset[str]] | None = None,
 ) -> FeedCoverage:
     """Abdeckungsquote je Kreis, Fahrplan-Betreiber und Linie. `volume`: gtfs.Volume (agency, line, district,
-    departures); `states`: gemessene Fahrten im Zeitraum (ohne ausgeblendete Betreiber, wie angezeigt).
+    departures); `states`: gemessene Fahrten im Zeitraum (ohne ausgeblendete Betreiber, wie angezeigt);
+    `line_ops` aus line_operators über ALLE Fahrten: Linien, die nur ausgeblendete Betreiber fahren, zählen
+    nicht zur Grundgesamtheit (wie ausgeblendete Fahrplan-Betreiber).
 
     Linie gesehen: im Fahrplan an einer gemessenen Haltestelle wiedergefunden (`line_ops` aus line_operators)
     oder – bei zugeordnetem Betreiber – dieselbe Liniennummer gemessen. Alle Abfahrten der Linie im Gebiet
@@ -826,7 +828,12 @@ def feed_coverage(
     excluded = 0
     for v in volume:
         m = matches.get(v.agency) or AgencyMatch(v.agency, None, False, False)
-        if m.ignored or (m.operator is not None and m.operator in excluded_ops):
+        line_by = geo.get((v.agency, v.line), frozenset())
+        if (
+            m.ignored
+            or (m.operator is not None and m.operator in excluded_ops)
+            or (line_by and line_by <= excluded_ops)
+        ):
             excluded += v.departures
             continue
         op_seen = m.operator is not None and m.operator in seen_ops

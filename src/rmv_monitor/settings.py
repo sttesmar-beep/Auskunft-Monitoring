@@ -51,6 +51,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting(
         "schedule.parallel", "Gleichzeitige Abfragen (versetzt gestartet)", "int", 1, config.MAX_PARALLEL
     ),
+    Setting("schedule.keep_days", "Messdaten aufbewahren in Tagen (0 = unbegrenzt)", "int", 0, 3650),
     Setting(
         "alerts.no_rt_all_minutes",
         "Keine Echtzeit an allen Haltestellen: nach Minuten (0 = aus)",
@@ -73,7 +74,13 @@ SETTINGS: tuple[Setting, ...] = (
         "alerts.outage_min_trips", "Ausfall Betreiber: mindestens Fahrten in dieser Zeit", "int", 1, 1000
     ),
     Setting("alerts.outage_baseline_quote", "Ausfall Betreiber: sonst mindestens diese Quote", "pct"),
-    Setting("alerts.outage_baseline_days", "Ausfall Betreiber: Vergleichszeitraum in Tagen", "int", 1, 60),
+    Setting(
+        "alerts.outage_baseline_days",
+        "Ausfall Betreiber: Vergleichszeitraum in Tagen",
+        "int",
+        1,
+        config.ALERT_DAYS_MAX,
+    ),
     Setting(
         "alerts.outage_baseline_min_trips",
         "Ausfall Betreiber: Vergleich mindestens Fahrten",
@@ -84,9 +91,15 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("alerts.low_quote_threshold", "Quote niedrig: Schwelle (0 = aus)", "pct"),
     Setting("alerts.low_quote_window_min", "Quote niedrig: Zeitfenster in Minuten", "int", 10, 1440),
     Setting("alerts.low_quote_min_trips", "Quote niedrig: mindestens Fahrten", "int", 1, 100_000),
-    Setting("alerts.never_rt_days", "Nie Echtzeit: Zeitraum in Tagen", "int", 1, 60),
+    Setting("alerts.never_rt_days", "Nie Echtzeit: Zeitraum in Tagen", "int", 1, config.ALERT_DAYS_MAX),
     Setting("alerts.never_rt_min_trips", "Nie Echtzeit: mindestens Fahrten", "int", 1, 100_000),
-    Setting("alerts.always_on_time_days", "Prognose = Soll: Zeitraum in Tagen (0 = aus)", "int", 0, 60),
+    Setting(
+        "alerts.always_on_time_days",
+        "Prognose = Soll: Zeitraum in Tagen (0 = aus)",
+        "int",
+        0,
+        config.ALERT_DAYS_MAX,
+    ),
     Setting("alerts.always_on_time_min_trips", "Prognose = Soll: mindestens Fahrten", "int", 1, 100_000),
     Setting(
         "alerts.implausible_runs", "Erfassung unplausibel: nach Messungen in Folge (0 = aus)", "int", 0, 100
@@ -149,6 +162,11 @@ def parse_value(key: str, value: Any) -> Any:
             raise SettingError(f"{s.label}: bitte eine ganze Zahl von {s.lo} bis {s.hi}.")
         if not s.lo <= value <= s.hi:
             raise SettingError(f"{s.label}: bitte eine ganze Zahl von {s.lo} bis {s.hi}.")
+        if key == "schedule.keep_days" and 0 < value < config.KEEP_DAYS_MIN:
+            raise SettingError(
+                f"{s.label}: 0 (unbegrenzt) oder mindestens {config.KEEP_DAYS_MIN} – Alarme vergleichen mit "
+                f"bis zu {config.ALERT_DAYS_MAX} Tagen."
+            )
         return int(value)
     if s.kind == "pct":
         if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:

@@ -31,7 +31,7 @@ if [[ ! -f "$ETC_DIR/sicherung.conf" ]]; then
 # Zweiter Ort für Sicherungen: Ordner (z. B. NAS-Mount) oder rsync-Ziel "benutzer@host:/pfad"
 ZWEITER_ORT=""
 # Sicherungen älter als N Tage werden gelöscht (lokal)
-BEHALTEN_TAGE=14
+BEHALTEN_TAGE=7
 CONF
   chmod 600 "$ETC_DIR/sicherung.conf"
   log "Sicherungs-Einstellungen angelegt: $ETC_DIR/sicherung.conf"

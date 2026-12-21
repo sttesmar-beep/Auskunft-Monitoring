@@ -152,6 +152,7 @@ class Schedule:
     weekdays: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)  # ISO: 1 = Montag
     pause_between_stops_s: float = 2.0
     parallel: int = 1  # gleichzeitige Abfragen (versetzt, siehe Collector.start_lock); 1 = nacheinander
+    keep_days: int = 30  # Messdaten nach so vielen Tagen löschen (nachts); 0 = unbegrenzt aufbewahren
 
 
 @dataclass(frozen=True)
@@ -269,6 +270,10 @@ def teams_url(env: dict[str, str] | None = None) -> str:
     return url
 
 
+ALERT_DAYS_MAX = 28  # längster Vergleichszeitraum der Alarme, im Dashboard einstellbar
+KEEP_DAYS_MIN = 30  # Vergleichszeiträume der Alarme (bis 28 Tage) und Abdeckung (14 Tage) mit Reserve
+
+
 def validate_schedule(schedule: Schedule) -> Schedule:
     """Prüfen und vereinheitlichen (gilt für Datei und Dashboard)."""
     wd = schedule.weekdays
@@ -286,6 +291,16 @@ def validate_schedule(schedule: Schedule) -> Schedule:
         raise ConfigError("schedule.parallel muss eine ganze Zahl sein")
     if not 1 <= schedule.parallel <= MAX_PARALLEL:
         raise ConfigError(f"schedule.parallel muss zwischen 1 und {MAX_PARALLEL} liegen")
+    keep = schedule.keep_days
+    if (
+        isinstance(keep, bool)
+        or not isinstance(keep, int)
+        or not (keep == 0 or KEEP_DAYS_MIN <= keep <= 3650)
+    ):
+        raise ConfigError(
+            f"schedule.keep_days: 0 (unbegrenzt) oder {KEEP_DAYS_MIN} bis 3650 Tage (Alarme vergleichen mit "
+            f"bis zu {ALERT_DAYS_MAX} Tagen)"
+        )
     return replace(schedule, weekdays=tuple(sorted(set(wd))))
 
 

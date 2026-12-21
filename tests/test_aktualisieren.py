@@ -15,7 +15,7 @@ import pytest
 from rmv_monitor import dashboard, db
 from rmv_monitor.config import Config
 from rmv_monitor.db import RunResult
-from tests.helpers import TZ, dep
+from tests.helpers import TZ, dep, go
 from tests.test_dashboard import _app
 
 
@@ -61,7 +61,7 @@ def test_refresh_off_kept_across_pages_but_not_in_monitor_mode() -> None:
     at = _app()
     at.sidebar.selectbox(key="refresh").set_value("aus").run()
     assert _stand(at) and "aktualisiert" not in _stand(at)[0]
-    at.sidebar.radio(key="page").set_value("ITCS").run()
+    go(at, "ITCS")
     assert not at.exception, at.exception
     assert at.sidebar.selectbox(key="refresh").value == "aus" and "aktualisiert" not in _stand(at)[0]
     at.query_params["monitor"] = "1"

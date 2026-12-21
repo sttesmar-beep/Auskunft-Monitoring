@@ -19,7 +19,7 @@ from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import alerts, config, mailer, metrics, settings, stops, teams
+from rmv_monitor import alerts, config, mailer, metrics, settings, stops, teams, ui
 
 # --- Inhalt (ohne Streamlit, getestet) ---
 
@@ -640,6 +640,19 @@ def _schedule_tab(
             "macht immer nur einer, Suche und Warten laufen gleichzeitig. Die Runde wird kürzer, braucht "
             "aber etwa 300 MB mehr Arbeitsspeicher und fragt rmv.de dichter ab.",
         )
+        values["schedule.keep_days"] = st.number_input(
+            "Messdaten aufbewahren (Tage, 0 = unbegrenzt)",
+            min_value=0,
+            max_value=3650,
+            value=current["schedule.keep_days"],
+            step=10,
+            key="set_schedule.keep_days",
+            help=f"Ältere Messungen löscht der Collector jede Nacht ab 3 Uhr. 0 oder mindestens "
+            f"{config.KEEP_DAYS_MIN} Tage (Alarme vergleichen mit bis zu {config.ALERT_DAYS_MAX} Tagen). Je "
+            "Tag Aufbewahrung braucht die Datenbank bei rund 80 Haltestellen etwa 120 MB; ältere Zeiträume "
+            "sind danach im "
+            "Dashboard nicht mehr auswertbar.",
+        )
         st.caption("Messtakt im Dashboard mindestens 10 min (Last auf rmv.de). Gilt ab dem nächsten Takt.")
         if st.form_submit_button("Messbetrieb speichern"):
             _save(conn, file_cfg, values, now)
@@ -648,7 +661,7 @@ def _schedule_tab(
 def _log_tab(conn: sqlite3.Connection, file_cfg: config.Config, now: datetime) -> None:
     history = settings.history(conn)
     if history:
-        st.dataframe(
+        ui.table(
             [
                 {
                     "Zeit": e.ts.astimezone(file_cfg.tz).strftime("%d.%m.%Y %H:%M"),
@@ -658,8 +671,6 @@ def _log_tab(conn: sqlite3.Connection, file_cfg: config.Config, now: datetime) -
                 }
                 for e in history
             ],
-            hide_index=True,
-            use_container_width=True,
         )
     else:
         st.caption("Noch keine Änderungen – es gilt monitor.toml.")

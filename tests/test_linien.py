@@ -231,3 +231,68 @@ def test_migration_from_schema_8(tmp_path: Path) -> None:
     with db.opened(path) as conn:
         assert db.has_table(conn, "places") and db.has_table(conn, "gtfs_stop_lines")
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 9
+
+
+# --- ausgeblendete Betreiber (Fehler aus der Prüfung am 21.12.2026) ---
+
+
+def test_hidden_operator_lines_leave_the_base() -> None:
+    """Linien, die nur ausgeblendete Betreiber fahren, zählen nicht zur Grundgesamtheit – auch wenn der
+    Aufgabenträger (traffiQ) Linien mehrerer Betreiber bündelt. Vorher: 200 Abfahrten, 100 gesehen, 0 nicht
+    gezählt, weil der Abgleich nur die angezeigten Fahrten kannte."""
+    places = {("A", "Ort"): (FRA_LON, FRA_LAT)}
+    stop_lines = [
+        gtfs.StopLine(FRA_LON, FRA_LAT, "traffiQ", "50"),
+        gtfs.StopLine(FRA_LON, FRA_LAT, "traffiQ", "61"),
+    ]
+    volume = [
+        gtfs.Volume("traffiQ", "50", "06412", 100),
+        gtfs.Volume("traffiQ", "61", "06412", 100),
+        gtfs.Volume("traffiQ", "62", "06412", 10),  # nirgends gesehen: bleibt drin
+    ]
+    hidden = frozenset({"Randbetrieb"})
+    everything = [
+        _state("Bus 50", "VGF"),
+        _state("Bus 61", "Randbetrieb"),
+        _state("Bus 62", "Randbetrieb", "B"),
+    ]
+    shown = [s for s in everything if s.operator not in hidden]
+    line_ops = metrics.line_operators(everything, places, stop_lines)  # Abgleich über alle Fahrten
+    matches = metrics.match_agencies(["traffiQ"], {"VGF", "Randbetrieb"}, {}, gtfs.IGNORE, line_ops)
+    cov = metrics.feed_coverage(volume, matches, shown, hidden, gtfs.DISTRICTS, line_ops)
+    assert (cov.total.departures, cov.total.line_covered, cov.excluded) == (110, 100, 100)
+    # gemischt (ein Betreiber sichtbar) zählt weiter, ausgeblendete einbeziehen = alles zählt
+    mixed = {("traffiQ", "61"): frozenset({"Randbetrieb", "VGF"})}
+    cov = metrics.feed_coverage(volume[1:2], matches, shown, hidden, gtfs.DISTRICTS, mixed)
+    assert (cov.total.departures, cov.total.line_covered, cov.excluded) == (100, 100, 0)
+    cov = metrics.feed_coverage(volume, matches, everything, frozenset(), gtfs.DISTRICTS, line_ops)
+    assert (cov.total.departures, cov.total.line_covered, cov.excluded) == (210, 200, 0)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_page_leaves_out_lines_of_hidden_operators(cfg, conn: sqlite3.Connection, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from rmv_monitor import operators
+    from tests.test_dashboard import _app
+
+    now = datetime.now(TZ)
+    rows, info = gtfs.read_feed(make_feed(tmp_path / "k.zip", short=True), TODAY)
+    gtfs.store(conn, rows, info, "test.zip", now)
+    t = now - timedelta(minutes=50)
+    deps = [
+        replace(dep(t, line="Bus 50", operator="SWM", stop_id=cfg.stops[0].id), lon=GI_LON, lat=GI_LAT),
+        replace(
+            dep(t, line="Ölmühlen-Express", operator="Versteckt AG", stop_id=cfg.stops[0].id, trip="o"),
+            lon=GI_LON,
+            lat=GI_LAT,
+        ),
+    ]
+    db.save_run(conn, RunResult(cfg.stops[0].id, now - timedelta(hours=1), True, "net", deps))
+    operators.hide(conn, "Versteckt AG", "", now)
+    conn.commit()
+    at = _app("abdeckung")
+    assert not at.exception, at.exception
+    oel = sum(r.departures for r in rows if r.agency == AG_OEL)
+    assert oel > 0
+    assert any(f"Nicht gezählt: {oel} Abfahrten" in c.value for c in at.caption), [
+        c.value for c in at.caption
+    ]

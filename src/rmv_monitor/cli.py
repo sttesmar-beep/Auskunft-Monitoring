@@ -322,6 +322,33 @@ def cmd_timetable(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_purge(args: argparse.Namespace) -> int:
+    """Alte Messdaten löschen wie nachts im Collector; --probelauf zählt nur."""
+    from rmv_monitor.scheduler import effective_config
+
+    path = config.db_path()
+    cfg, _ = effective_config(config.load_config(), path, sync=False)
+    days = cfg.schedule.keep_days if args.tage is None else args.tage
+    if days != 0 and not config.KEEP_DAYS_MIN <= days <= 3650:
+        log.error("--tage: 0 (nichts löschen) oder %d bis 3650", config.KEEP_DAYS_MIN)
+        return 2
+    if days == 0 or not path.exists():
+        log.info("Nichts zu löschen (Aufbewahrung unbegrenzt oder keine Datenbank)")
+        return 0
+    before = datetime.now(cfg.tz) - timedelta(days=days)
+    if args.probelauf:
+        with db.opened(path, readonly=True) as conn:
+            runs, deps = db.count_before(conn, before)
+        log.info(
+            "Probelauf: vor %s (%d Tage) %d Messungen, %d Abfahrten", f"{before:%d.%m.%Y}", days, runs, deps
+        )
+        return 0
+    with db.opened(path) as conn:
+        runs, deps = db.purge_before(conn, before)
+    log.info("Gelöscht: vor %s (%d Tage) %d Messungen, %d Abfahrten", f"{before:%d.%m.%Y}", days, runs, deps)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rmv-monitor", description="RMV Echtzeit-Monitoring")
     p.add_argument("--log-level", default=None)
@@ -372,6 +399,11 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--datei", default=None, help="vorhandene GTFS-Zip-Datei statt Download")
     f.add_argument("--stichtag", default=None, help="JJJJ-MM-TT (Standard: nächster Mittwoch)")
     f.set_defaults(func=cmd_timetable)
+
+    pg = sub.add_parser("aufraeumen", help="alte Messdaten löschen (läuft auch nachts im Collector)")
+    pg.add_argument("--tage", type=int, default=None, help="älter als … Tage (Standard: Einstellung, 30)")
+    pg.add_argument("--probelauf", action="store_true", help="nur zählen, nichts löschen")
+    pg.set_defaults(func=cmd_purge)
 
     n = sub.add_parser("notify", help="Betriebsmeldung per Mail senden")
     n.add_argument("subject")

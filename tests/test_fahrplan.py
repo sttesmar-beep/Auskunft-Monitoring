@@ -212,6 +212,44 @@ def test_pick_day() -> None:
     assert gtfs.pick_day(date(2026, 12, 21), date(2026, 12, 22), TODAY) == date(2026, 12, 21)  # kein Mittwoch
 
 
+def test_busiest_wednesday_avoids_holidays(tmp_path: Path) -> None:
+    """Server 21.12.2026: Stichtag 23.12. (Ferien) hatte 733.691 Fahrten, 13.1. 793.352. Gewählt wird der
+    Mittwoch mit den meisten Fahrten in den nächsten Wochen; Gleichstand -> der frühere."""
+    path = tmp_path / "ferien.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("agency.txt", "agency_id,agency_name\n1,A\n")
+        zf.writestr("stops.txt", f"stop_id,stop_lat,stop_lon\n{GI},,\n")
+        zf.writestr(
+            "calendar.txt",
+            "service_id,wednesday,start_date,end_date\nWD,1,20261201,20270131\nSCHULE,1,20261201,20270131\n",
+        )
+        # Schulfahrten fallen in den Ferien aus (23.12., 30.12., 6.1.); am 13.1. eine Zusatzfahrt
+        zf.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\nSCHULE,20261223,2\nSCHULE,20261230,2\nSCHULE,20270106,2\n"
+            "EXTRA,20270113,1\n",
+        )
+        zf.writestr("routes.txt", "route_id,agency_id,route_short_name\nR,1,7\n")
+        zf.writestr(
+            "trips.txt", "route_id,service_id,trip_id\nR,WD,T1\nR,SCHULE,T2\nR,SCHULE,T3\nR,EXTRA,T4\n"
+        )
+        zf.writestr(
+            "stop_times.txt", "trip_id,stop_id\n" + "".join(f"T{i},{GI}\nT{i},x\n" for i in range(1, 5))
+        )
+    rows, info = gtfs.read_feed(path, TODAY)
+    assert info.day == date(2027, 1, 13) and sum(v.departures for v in rows) == 4
+    rows, info = gtfs.read_feed(
+        path, date(2027, 1, 14)
+    )  # danach nur noch 20. und 27.1.: gleich -> der frühere
+    assert info.day == date(2027, 1, 20) and sum(v.departures for v in rows) == 3
+    assert gtfs.read_feed(path, TODAY, day=date(2026, 12, 23))[1].day == date(2026, 12, 23)  # fest vorgegeben
+    assert gtfs.candidate_days(date(2026, 12, 1), date(2027, 1, 31), TODAY) == [
+        date(2026, 12, 23) + timedelta(weeks=i) for i in range(6)
+    ]
+    assert len(gtfs.candidate_days(date(2026, 1, 1), date(2028, 1, 1), TODAY)) == gtfs.STICHTAG_CANDIDATES
+    assert gtfs.candidate_days(date(2026, 12, 21), date(2026, 12, 22), TODAY) == [date(2026, 12, 21)]
+
+
 def test_explicit_day_and_district_filter(tmp_path: Path) -> None:
     feed = make_feed(tmp_path / "f.zip")
     rows, info = gtfs.read_feed(feed, TODAY, day=date(2026, 12, 26), districts={"06531": "Gießen"})  # Samstag

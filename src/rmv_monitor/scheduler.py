@@ -1,4 +1,5 @@
-"""Messschleife: im Takt messen, nur in der Betriebszeit, danach Alarmregeln prüfen."""
+"""Messschleife: im Takt messen, nur in der Betriebszeit, danach Alarmregeln prüfen; nachts alte Messdaten
+löschen (schedule.keep_days)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -182,6 +183,31 @@ def mail_config_for(db_file: Path) -> config.MailConfig:
         return base
 
 
+PURGE_HOUR = 3  # alte Messdaten ab 3 Uhr löschen, einmal je Tag
+
+
+def purge_due(last: date | None, now: datetime) -> bool:
+    return now.hour >= PURGE_HOUR and last != now.date()
+
+
+def purge_old_data(schedule: Schedule, db_file: Path, now: datetime) -> tuple[int, int]:
+    """Messungen und Abfahrten älter als `keep_days` löschen (0 = nie); liefert (Messungen, Abfahrten)."""
+    if schedule.keep_days <= 0 or not db_file.exists():
+        return 0, 0
+    before = now - timedelta(days=schedule.keep_days)
+    with db.opened(db_file) as conn:
+        runs, deps = db.purge_before(conn, before)
+    if runs or deps:
+        log.info(
+            "Alte Messdaten gelöscht (vor %s, %d Tage): %d Messungen, %d Abfahrten",
+            before.strftime("%d.%m.%Y"),
+            schedule.keep_days,
+            runs,
+            deps,
+        )
+    return runs, deps
+
+
 def run_forever(stop_event: threading.Event | None = None) -> None:
     stop_event = stop_event or threading.Event()
 
@@ -192,6 +218,7 @@ def run_forever(stop_event: threading.Event | None = None) -> None:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     log.info("Messschleife gestartet")
+    last_purge: date | None = None
     while not stop_event.is_set():
         try:
             file_cfg = config.load_config()  # bei jedem Takt neu lesen: Änderungen ohne Neustart
@@ -214,6 +241,13 @@ def run_forever(stop_event: threading.Event | None = None) -> None:
                 log.exception("Messung fehlgeschlagen")
         else:
             log.debug("Außerhalb der Betriebszeit")
+        now = datetime.now(cfg.tz)
+        if purge_due(last_purge, now):
+            last_purge = now.date()  # auch bei Fehler erst morgen wieder (kein Dauerversuch)
+            try:
+                purge_old_data(cfg.schedule, config.db_path(), now)
+            except Exception:
+                log.exception("Alte Messdaten nicht gelöscht")
         wait_s = (
             next_tick(datetime.now(cfg.tz), cfg.schedule.interval_min) - datetime.now(cfg.tz)
         ).total_seconds()

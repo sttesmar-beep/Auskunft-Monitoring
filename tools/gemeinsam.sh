@@ -13,7 +13,7 @@ export RMV_MONITOR_CONFIG_FILE="$ETC_DIR/monitor.toml"
 export RMV_MONITOR_ENV_FILE="$ETC_DIR/monitor.env"
 
 # Sicherungs-Einstellungen (ZWEITER_ORT, BEHALTEN_TAGE)
-BEHALTEN_TAGE=14
+BEHALTEN_TAGE=7
 ZWEITER_ORT=""
 # shellcheck disable=SC1091
 [[ -f "$ETC_DIR/sicherung.conf" ]] && source "$ETC_DIR/sicherung.conf"

@@ -54,7 +54,14 @@ um 06:30 kommt ein **Lagebericht** per Mail (Messungen, Quote, Haltestellen, akt
 Speicher). Bleibt der Lagebericht aus, ist der Server oder der Mailversand gestört. Details: `docs/betrieb.md`.
 
 ## Dashboard
-Ganz oben die **aktiven Alarme**: gibt es welche, ein roter Block über die volle Breite („⚠ N aktive Alarme“, je
+Die Seitenleiste hat zwei Gruppen: **Auswerten** (Übersicht, Betreiber, ITCS, Abdeckung) und **Einstellen**
+(Haltestellen, Betreiber & ITCS verwalten, Alarme & Benachrichtigung). Zahlen in Tabellen zeigt der Browser in
+seiner Sprache (deutsch: 26.115 und 89,5); Prozent steht im Spaltennamen.
+
+Auf dem **Handy** steht ganz oben eine Zeile mit Echtzeitquote, Fahrten und Zahl der Alarme im gewählten
+Zeitraum, damit die Quote ohne Scrollen zu sehen ist.
+
+Ganz oben (am PC) die **aktiven Alarme**: gibt es welche, ein roter Block über die volle Breite („⚠ N aktive Alarme“, je
 Alarm Art, Betroffenes und Dauer; Maus darauf zeigt Details), sonst eine schmale grüne Zeile „✓ Keine aktiven
 Alarme“.
 
@@ -73,7 +80,8 @@ verfügbare Breite: Auf breiten Bildschirmen stehen mehr Kacheln je Reihe, auf s
 Prognose auf der Tafel, 🔴 Abfahrten, aber keine einzige Prognose, ⚪ keine Aussage (Messung gestört, nur Ausfälle,
 noch keine Messung). Bei Grün zeigt der **Füllstand** von unten den Anteil der Abfahrten mit Prognose (hell = mit
 Prognose, dunkel = ohne). Hat eine Haltestelle einen aktiven Alarm (keine Echtzeit, Erfassung gestört oder
-unplausibel), bekommt die Kachel einen **roten Rand** und „⚠ Alarm“. Maus auf die Kachel zeigt Hinweise
+unplausibel), bekommt die Kachel einen **roten Rand** und „⚠ Alarm“ (neben der Uhrzeit der Messung). Lange
+Namen werden nach zwei Zeilen gekürzt, der volle Name steht im Hinweis (Maus auf die Kachel). Maus auf die Kachel zeigt Hinweise
 (z. B. Fehlertext); die Tabelle mit allen Details steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen
 „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
 
@@ -164,7 +172,8 @@ oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Be
     ohne Rechtsform und Satzzeichen, sonst „über Linien“ (alle wiedergefundenen Linien gehören einem
     Betreiber); „mehrere“ = Aufgabenträger mit Linien verschiedener Betreiber, zählt je Linie. Sonst den Betreiber der Auskunft auswählen oder „(nicht zählen)“
     (z. B. Fernverkehr, gehört nicht zur Grundgesamtheit) und speichern; Änderungen stehen im Protokoll.
-    Ausgeblendete Betreiber zählen nicht zur Grundgesamtheit (mit Haken oben wieder).
+    Ausgeblendete Betreiber zählen nicht zur Grundgesamtheit (mit Haken oben wieder) – auch einzelne Linien,
+    die an gemessenen Haltestellen nur ausgeblendete Betreiber fahren (z. B. unter traffiQ).
   - Den Fahrplan liest der Server monatlich ein (`docs/betrieb.md`, „Fahrplan für die Abdeckungsquote“); Stichtag
     und Stand stehen über den Tabellen.
 Zahlen aus `metrics.py` (dieselben Fahrten und Quoten wie in der Übersicht).
@@ -199,7 +208,9 @@ nur Dashboard); ausgeschaltete Alarmarten stehen in der letzten Zeile „Aus: �
   senden** (schickt „Keine Echtzeit an allen Haltestellen“ und die OK-Meldung dazu, genau wie im Ernstfall,
   mit `PROBE` im Betreff; der Alarmzustand bleibt unberührt).
 - **Messbetrieb**: Messtakt (im Dashboard mindestens 10 min), Betriebszeit, Wochentage, gleichzeitige Abfragen
-  (1 = nacheinander, 2 = zwei Browser versetzt; kürzere Runde, mehr Last), **Messbetrieb speichern**.
+  (1 = nacheinander, 2 = zwei Browser versetzt; kürzere Runde, mehr Last), **Messdaten aufbewahren** (Standard
+  30 Tage, 0 = unbegrenzt, sonst mindestens 30; ältere Messungen löscht der Collector jede Nacht ab 3 Uhr, ältere
+  Zeiträume sind danach nicht mehr auswertbar), **Messbetrieb speichern**.
 - **Protokoll**: jede Änderung mit Zeitpunkt; **Zurücksetzen** aller Einstellungen (erst nach dem Haken
   „Ja, alle Einstellungen zurücksetzen“; danach gilt wieder `monitor.toml`).
 

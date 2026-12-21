@@ -37,6 +37,7 @@ DEFAULT_URL = "https://download.gtfs.de/germany/free/latest.zip"
 MAX_DOWNLOAD_BYTES = 3 * 1024**3
 MIN_LOCATED_SHARE = 0.5  # weniger Haltestellen mit Kreisschlüssel/Koordinaten -> Format passt nicht
 STICHTAG_WEEKDAY = 2  # Mittwoch: gewöhnlicher Werktag
+STICHTAG_CANDIDATES = 8  # so viele Mittwoche ab heute vergleichen, der mit den meisten Fahrten gilt (Ferien)
 LOG_MAPPING = "fahrplan.zuordnung"
 IGNORE = ""  # Zuordnung „nicht zählen“ (z. B. Fernverkehr, Schiffe)
 
@@ -123,6 +124,15 @@ def pick_day(valid_from: date | None, valid_to: date | None, today: date) -> dat
     return day
 
 
+def candidate_days(valid_from: date | None, valid_to: date | None, today: date) -> list[date]:
+    """Mögliche Stichtage: ab pick_day bis zu STICHTAG_CANDIDATES Mittwoche in der Gültigkeit."""
+    first = pick_day(valid_from, valid_to, today)
+    if first.weekday() != STICHTAG_WEEKDAY:
+        return [first]
+    days = [first + timedelta(weeks=i) for i in range(STICHTAG_CANDIDATES)]
+    return [d for d in days if not valid_to or d <= valid_to]
+
+
 def _rows(zf: zipfile.ZipFile, name: str, required: bool = True) -> Iterator[dict[str, str]]:
     """Zeilen einer Datei im Zip als dict (Spaltennamen ohne BOM/Leerzeichen)."""
     try:
@@ -191,18 +201,34 @@ def _date(value: str) -> date:
         raise FeedError(f"Datum im Fahrplan nicht lesbar: {v!r}") from exc
 
 
+_Weekly = list[tuple[str, date, date, str]]
+_Exceptions = list[tuple[str, date, str]]
+
+
+def _active(weekly: _Weekly, exceptions: _Exceptions, day: date) -> set[str]:
+    active = {sid for sid, start, end, days in weekly if start <= day <= end and days[day.weekday()] == "1"}
+    for sid, when, kind in exceptions:
+        if when == day:
+            if kind == "1":
+                active.add(sid)
+            elif kind == "2":
+                active.discard(sid)
+    return active
+
+
 def _services(
     zf: zipfile.ZipFile, today: date, day: date | None
 ) -> tuple[set[str], date, date | None, date | None]:
-    """Am Stichtag verkehrende service_id; dazu Stichtag und Gültigkeitszeitraum."""
-    weekly: list[tuple[str, date, date, str]] = []
+    """Am Stichtag verkehrende service_id; dazu Stichtag und Gültigkeitszeitraum. Ohne vorgegebenen Tag: der
+    Mittwoch mit den meisten Fahrten unter candidate_days (Ferien meiden), Gleichstand -> der frühere."""
+    weekly: _Weekly = []
     for r in _rows(zf, "calendar.txt", required=False):
         days = "".join(
             r.get(k, "0").strip() or "0"
             for k in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
         )
         weekly.append((r["service_id"], _date(r["start_date"]), _date(r["end_date"]), days))
-    exceptions: list[tuple[str, date, str]] = [
+    exceptions: _Exceptions = [
         (r["service_id"], _date(r["date"]), r.get("exception_type", "").strip())
         for r in _rows(zf, "calendar_dates.txt", required=False)
     ]
@@ -211,15 +237,17 @@ def _services(
     starts = [w[1] for w in weekly] + [e[1] for e in exceptions]
     ends = [w[2] for w in weekly] + [e[1] for e in exceptions]
     valid_from, valid_to = min(starts), max(ends)
-    day = day or pick_day(valid_from, valid_to, today)
-    active = {sid for sid, start, end, days in weekly if start <= day <= end and days[day.weekday()] == "1"}
-    for sid, when, kind in exceptions:
-        if when == day:
-            if kind == "1":
-                active.add(sid)
-            elif kind == "2":
-                active.discard(sid)
-    return active, day, valid_from, valid_to
+    if day is None:
+        candidates = candidate_days(valid_from, valid_to, today)
+        day = candidates[0]
+        if len(candidates) > 1:
+            per_service = Counter(r.get("service_id", "").strip() for r in _rows(zf, "trips.txt"))
+
+            def trips_on(d: date) -> tuple[int, int]:
+                return sum(per_service[sid] for sid in _active(weekly, exceptions, d)), -d.toordinal()
+
+            day = max(candidates, key=trips_on)
+    return _active(weekly, exceptions, day), day, valid_from, valid_to
 
 
 def read_feed(

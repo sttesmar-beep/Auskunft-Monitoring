@@ -99,3 +99,22 @@ class Generator:
                 )
             )
         return out
+
+
+NAV_KEYS = ("nav_auswerten", "nav_einstellen")  # Seitenwahl in zwei Gruppen (dashboard.NAV_GROUPS)
+
+
+def go(at: Any, label: str) -> Any:
+    """Seite in der Seitenleiste wählen (in der Gruppe, die sie enthält) und neu ausführen."""
+    for key in NAV_KEYS:
+        radio = at.sidebar.radio(key=key)
+        if label in radio.options:
+            return radio.set_value(label).run()
+    raise KeyError(label)
+
+
+def current_page(at: Any) -> str | None:
+    """Gewählte Seite; in genau einer Gruppe ist etwas gewählt."""
+    picked = [at.sidebar.radio(key=k).value for k in NAV_KEYS if at.sidebar.radio(key=k).value]
+    assert len(picked) <= 1, picked
+    return picked[0] if picked else None

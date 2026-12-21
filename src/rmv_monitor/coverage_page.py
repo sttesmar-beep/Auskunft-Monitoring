@@ -16,7 +16,7 @@ from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import config, db, gtfs, metrics, operators, stops
+from rmv_monitor import config, db, gtfs, metrics, operators, stops, ui
 
 THIN = "dünn"
 OK = "ok"
@@ -26,11 +26,7 @@ REPLACEABLE = "ersetzbar"
 SHARED = "teilt Betreiber"
 NO_TRIPS = "keine Fahrten"
 
-_QUOTE_COL = {
-    "Echtzeitquote %": st.column_config.ProgressColumn(
-        "Echtzeitquote %", min_value=0, max_value=100, format="%.1f %%", color="#338ced"
-    )
-}
+_QUOTE_COL = {"Echtzeitquote %": ui.quote_column("Echtzeitquote %")}
 
 
 def _pct(row: metrics.QuoteRow) -> float | None:
@@ -210,7 +206,8 @@ def render(
 
     since, until = metrics.window(now, days)
     ops = metrics.OpFilter() if with_hidden else metrics.OpFilter(exclude=view.hidden)
-    states = metrics.trip_states(conn, since, until, cfg.metrics.horizon_min, ops)
+    all_states = metrics.trip_states(conn, since, until, cfg.metrics.horizon_min, metrics.OpFilter())  # alle
+    states = [s for s in all_states if ops.keep(s.operator)]
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
     active = [e.hafas_id for e in entries if e.active and e.hafas_id]
     op_cov = metrics.operator_coverage(states, days, cfg.tz)
@@ -242,15 +239,15 @@ def render(
         ["RMV-Gebiet", "Optimieren", "Betreiber", "ITCS", "Haltestellen", f"Nie gemessen ({len(unseen)})"]
     )
     with t_area:
-        feed_section(conn, view, states, frozenset() if with_hidden else view.hidden, now, cfg.tz)
+        feed_section(conn, view, states, frozenset() if with_hidden else view.hidden, now, cfg.tz, all_states)
     with t_opt:
         _optimize(op_tab, stop_tab, unseen, view)
     with t_ops:
-        st.dataframe(op_tab, hide_index=True, use_container_width=True, column_config=_QUOTE_COL)
+        ui.table(op_tab, _QUOTE_COL)
     with t_itcs:
         if itcs_tab:
             st.caption("Ein Betreiber mit mehreren Systemen zählt bei jedem davon.")
-            st.dataframe(itcs_tab, hide_index=True, use_container_width=True, column_config=_QUOTE_COL)
+            ui.table(itcs_tab, _QUOTE_COL)
         else:
             st.info("Keine ITCS-Zuordnung gepflegt.")
     with t_stops:
@@ -259,10 +256,10 @@ def render(
             "Haltestelle erfasst alle Betreiber von hier · **teilt Betreiber**: Betreiber kommen auch "
             "anderswo vor, aber keine einzelne Haltestelle deckt alle ab."
         )
-        st.dataframe(stop_tab, hide_index=True, use_container_width=True, column_config=_QUOTE_COL)
+        ui.table(stop_tab, _QUOTE_COL)
     with t_unseen:
         st.caption("Betreiber aus der ITCS-Zuordnung, die im Zeitraum an keiner Haltestelle vorkamen.")
-        st.dataframe(
+        ui.table(
             [
                 {
                     "Betreiber": op,
@@ -271,8 +268,6 @@ def render(
                 }
                 for op in sorted(unseen, key=lambda o: (_rms_first(rms_label(view, o)), o.casefold()))
             ],
-            hide_index=True,
-            use_container_width=True,
         )
 
 
@@ -293,7 +288,7 @@ def _optimize(
             "Reiter „Nie gemessen“."
         )
     if thin:
-        st.dataframe(
+        ui.table(
             [
                 {
                     k: o[k]
@@ -308,8 +303,6 @@ def _optimize(
                 }
                 for o in thin
             ],
-            hide_index=True,
-            use_container_width=True,
         )
         st.caption(
             "Tipp: eine Haltestelle in der Gegend der bisherigen wählen, an der der Betreiber mit mehr "
@@ -326,7 +319,7 @@ def _optimize(
         f"anderen erfasst werden (zusammen ca. {saved:.0f} s Messzeit je Runde)"
     )
     if spare:
-        st.dataframe(
+        ui.table(
             [
                 {
                     k: s[k]
@@ -334,8 +327,6 @@ def _optimize(
                 }
                 for s in spare
             ],
-            hide_index=True,
-            use_container_width=True,
         )
         st.caption(
             "Kandidaten zum Einsparen – vorher prüfen, ob die Haltestelle aus anderen Gründen gebraucht wird "
@@ -348,10 +339,8 @@ def _optimize(
         "einzige Messpunkt"
     )
     if essential:
-        st.dataframe(
+        ui.table(
             [{k: s[k] for k in ("Haltestelle", "nur hier", "nur hier gemessen")} for s in essential],
-            hide_index=True,
-            use_container_width=True,
         )
 
 
@@ -374,10 +363,7 @@ def _share(value: float | None) -> float | None:
     return None if value is None else round(value * 100, 1)
 
 
-_SHARE_COLS = {
-    k: st.column_config.ProgressColumn(k, min_value=0, max_value=100, format="%.1f %%", color="#338ced")
-    for k in ("Betreiber gemessen %", "Linien gesehen %")
-}
+_SHARE_COLS = {k: ui.quote_column(k) for k in ("Betreiber gemessen %", "Linien gesehen %")}
 
 
 def district_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
@@ -452,7 +438,10 @@ def feed_section(
     excluded_ops: frozenset[str],
     now: datetime,
     tz: Any,
+    all_states: list[metrics.TripState] | None = None,
 ) -> None:
+    """`states`: angezeigte Fahrten; `all_states`: auch die ausgeblendeter Betreiber (für den Linienabgleich,
+    damit deren Linien aus der Grundgesamtheit fallen)."""
     stored = gtfs.load(conn)
     if stored is None:
         st.info(
@@ -464,7 +453,9 @@ def feed_section(
     manual = gtfs.mapping(conn)
     agencies = sorted({v.agency for v in stored.rows}, key=lambda a: (a.casefold(), a))
     known = {s.operator for s in states if s.operator} | set(view.systems) | set(view.hidden)
-    line_ops = metrics.line_operators(states, db.load_places(conn), stored.stop_lines)
+    line_ops = metrics.line_operators(
+        states if all_states is None else all_states, db.load_places(conn), stored.stop_lines
+    )
     matches = metrics.match_agencies(agencies, known, manual, gtfs.IGNORE, line_ops)
     cov = metrics.feed_coverage(stored.rows, matches, states, excluded_ops, gtfs.DISTRICTS, line_ops)
     t = cov.total
@@ -492,16 +483,16 @@ def feed_section(
 
     t_dist, t_ag, t_lines, t_map = st.tabs(["Landkreise", "Fahrplan-Betreiber", "Linien", "Zuordnung"])
     with t_dist:
-        st.dataframe(district_rows(cov), hide_index=True, use_container_width=True, column_config=_SHARE_COLS)
+        ui.table(district_rows(cov), _SHARE_COLS)
     with t_ag:
         st.caption(
             "„über Linien“ = seine Linien wurden an unseren Haltestellen wiedergefunden. „mehrere“ = "
             "Aufgabenträger mit Linien verschiedener Betreiber (z. B. traffiQ): zählt je Linie. „keine“ = "
             "nichts wiedergefunden – bei Bedarf im Reiter „Zuordnung“ von Hand nachtragen."
         )
-        st.dataframe(agency_rows(cov), hide_index=True, use_container_width=True, column_config=_SHARE_COLS)
+        ui.table(agency_rows(cov), _SHARE_COLS)
     with t_lines:
-        st.dataframe(line_rows(cov), hide_index=True, use_container_width=True)
+        ui.table(line_rows(cov))
     with t_map:
         _mapping_editor(conn, cov, manual, known, now, line_ops)
 

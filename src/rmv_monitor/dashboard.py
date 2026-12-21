@@ -11,7 +11,7 @@ import html
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -31,6 +31,7 @@ from rmv_monitor import (
     report,
     settings,
     stops,
+    ui,
 )
 
 
@@ -148,6 +149,9 @@ _HEX_CSS = (
     "font-size:12px;line-height:1.25;"
     "background:linear-gradient(to top,var(--full) var(--fill),var(--empty) var(--fill))}"
     ".hex b{font-size:13px;margin-bottom:4px;word-break:break-word}"
+    # Name der Haltestelle: höchstens zwei Zeilen auf dunklem Grund, lesbar über hellem und dunklem Teil
+    ".hex .sname{display:block;max-height:32px;overflow:hidden;line-height:16px;margin:0 0 4px 0;"
+    "padding:0 5px;border-radius:4px;background:rgba(0,0,0,.28);flex-shrink:0}"
     ".hex small{opacity:.9}"
     ".hex-ok{--full:#1f9d48;--empty:#14532d}"
     ".hex-no_rt{--full:#c62828;--empty:#c62828}"
@@ -156,7 +160,7 @@ _HEX_CSS = (
     # Alarm: rotes Sechseck dahinter, Kachel etwas kleiner – wirkt wie ein roter Rand
     ".hex-alarm{width:160px;height:184px;flex:none;display:flex;align-items:center;justify-content:center;"
     "clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:#dc3c3d}"
-    ".hex-alarm>.hex{width:146px;height:168px;padding:38px 18px}"
+    ".hex-alarm>.hex{width:146px;height:168px;padding:30px 16px}"
     ".hex-multi{--full:#4b5563;--empty:#4b5563}"
     # Zählung je Wabe: Punkte mit weißem Rand, damit sie auf jeder Kachelfarbe sichtbar sind
     # Waben Betreiber/ITCS: Zeilen als Blöcke, Name höchstens zwei Zeilen (passt sicher ins Sechseck)
@@ -217,21 +221,21 @@ def hex_tiles(lights: list[StopLight], alarmed: set[str] | frozenset[str] = froz
     for x in lights:
         fill = 100 if x.status != "ok" else round((x.share or 0) * 100)
         alarm = x.stop_id is not None and x.stop_id in alarmed
-        lines = [f"<b>{html.escape(x.name)}</b>"]
+        lines = [f'<b class="sname">{html.escape(_short(x.name, 34))}</b>']
         if x.status in ("ok", "no_rt") and x.departures is not None:
             pct = round((x.share or 0) * 100)
             lines.append(f"{x.with_rt} / {x.departures} mit Prognose")
             lines.append(f"<b>{pct}&nbsp;%</b>")
         else:
             lines.append(_HEX_TEXT.get(x.status, ""))
-        if alarm:
-            lines.append("<b>⚠ Alarm</b>")
-        if x.last:
-            lines.append(f"<small>{x.last:%H:%M}</small>")
+        foot = [t for t in ("⚠ Alarm" if alarm else "", f"{x.last:%H:%M}" if x.last else "") if t]
+        if foot:  # eine Zeile, damit die Kachel mit rotem Rand nicht überläuft
+            lines.append(f"<small>{' · '.join(foot)}</small>")
         title = html.escape(" – ".join(t for t in (x.name, x.hint) if t), quote=True)
         tile = (
             f'<div class="hex hex-{x.status}" style="--fill:{fill}%" title="{title}">'
-            + "<br>".join(lines)
+            + lines[0]  # Name ist ein Block: ohne <br> danach, sonst Leerzeile
+            + "<br>".join(lines[1:])
             + "</div>"
         )
         tiles.append(f'<div class="hex-alarm">{tile}</div>' if alarm else tile)
@@ -392,6 +396,17 @@ _KPI_CSS = (
     ".kpi b{display:block;font-size:2.1rem;font-weight:400;line-height:1.2;white-space:nowrap}"
     "</style>"
 )
+
+
+def kpi_mobile(total: metrics.QuoteRow, alarms: int, start: date, end: date) -> str:
+    """Kennzahlen als eine Zeile ganz oben – nur auf dem Handy sichtbar (CSS in ui.page_head), damit die
+    Quote ohne Scrollen zu sehen ist. Nur Zahlen und Datum, keine freien Texte."""
+    period = f"{start:%d.%m.}" if start == end else f"{start:%d.%m.}–{end:%d.%m.}"
+    alarm_text = "keine Alarme" if not alarms else f"{alarms} Alarm{'e' if alarms != 1 else ''}"
+    return (
+        f'<div class="kpi-mobile"><span>Echtzeitquote {period}</span><b>{_pct(total.quote)}</b>'
+        f"<span>{_int(total.eligible)} Fahrten · {alarm_text}</span></div>"
+    )
 
 
 def kpi_tiles(total: metrics.QuoteRow) -> str:
@@ -578,7 +593,7 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
         if not entries:
             st.info("Noch keine Haltestelle angelegt.")
             return
-        st.dataframe(
+        ui.table(
             [
                 {
                     "Haltestelle": e.name,
@@ -588,8 +603,6 @@ def manage_stops(conn: sqlite3.Connection, now: datetime) -> None:
                 }
                 for e in entries
             ],
-            hide_index=True,
-            use_container_width=True,
         )
         by_id = {e.rowid: e for e in entries}
         picked = st.selectbox(
@@ -660,6 +673,11 @@ PAGES = {
     "betreiber": "Betreiber & ITCS verwalten",
     "alarme": "Alarme & Benachrichtigung",
 }
+# Navigation in zwei Gruppen: ansehen und einstellen (Schlüssel der Auswahlfelder: nav_<Gruppe>)
+NAV_GROUPS = {
+    "auswerten": ("Auswerten", ("uebersicht", "betreiber-wabe", "itcs", "abdeckung")),
+    "einstellen": ("Einstellen", ("haltestellen", "betreiber", "alarme")),
+}
 GROUP_PAGES = {"betreiber-wabe": "Betreiber", "itcs": "ITCS"}  # Seite → Wabe je Betreiber/ITCS-System
 # Filter der Seitenleiste, die beim Wechsel zwischen Übersicht/Betreiber/ITCS erhalten bleiben
 SHARED_FILTERS = ("stop_scope", "stop_pick", "rms_filter", "show_hidden", "refresh")
@@ -700,14 +718,29 @@ def auto_refresh(seconds: int) -> None:
     _tick()
 
 
+def _nav_changed(group: str) -> None:
+    label = st.session_state.get(f"nav_{group}")
+    slug = next((k for k in NAV_GROUPS[group][1] if PAGES[k] == label), None)
+    if slug:
+        st.session_state["page_slug"] = slug
+
+
 def _page() -> str:
-    """Seitenwahl in der Seitenleiste; Adresse …?seite=alarme öffnet direkt die Seite (Lesezeichen)."""
-    slugs = list(PAGES)
-    if "page" not in st.session_state:
+    """Seitenwahl in der Seitenleiste, zwei Gruppen (Auswerten/Einstellen), in der anderen Gruppe ist nichts
+    gewählt; Adresse …?seite=alarme öffnet direkt die Seite (Lesezeichen)."""
+    if "page_slug" not in st.session_state:
         wanted = st.query_params.get("seite", "")
-        st.session_state["page"] = PAGES.get(wanted, PAGES["uebersicht"])
-    label = st.sidebar.radio("Ansicht", list(PAGES.values()), key="page")
-    slug = slugs[list(PAGES.values()).index(label)]
+        st.session_state["page_slug"] = wanted if wanted in PAGES else "uebersicht"
+    slug = str(st.session_state["page_slug"])
+    for group, (title, slugs) in NAV_GROUPS.items():
+        st.session_state[f"nav_{group}"] = PAGES[slug] if slug in slugs else None
+        st.sidebar.radio(
+            title,
+            [PAGES[k] for k in slugs],
+            key=f"nav_{group}",
+            on_change=_nav_changed,
+            args=(group,),
+        )
     if st.query_params.get("seite") != slug:
         st.query_params["seite"] = slug
     return slug
@@ -724,7 +757,7 @@ def main() -> None:
         st.markdown(
             "<style>[data-testid=stMainBlockContainer]{padding-top:1.5rem}</style>", unsafe_allow_html=True
         )
-    st.title("RMV Echtzeit-Monitoring")
+    ui.page_head()
     page = _page()
     try:
         cfg = config.load_config()
@@ -741,7 +774,7 @@ def main() -> None:
             lights = stop_lights(conn, stops.list_stops(conn), tz, datetime.now(tz))
             if lights:
                 st.markdown("**Status je Haltestelle (letzte Messung)**")
-                st.dataframe(lights, hide_index=True, use_container_width=True)
+                ui.table(lights)
             return
         if page == "alarme":
             alarm_page.render(conn, file_cfg, datetime.now(tz))
@@ -1029,6 +1062,8 @@ def overview(
             if s.stop_id in wanted
         ]
 
+    total = metrics.overall(states)
+    st.markdown(kpi_mobile(total, len(active), start_d, end_d), unsafe_allow_html=True)  # nur Zahlen
     st.markdown(alarm_banner(active, now, tz), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
     alarm_actions(path, active, now, tz)
     if stuck:
@@ -1040,7 +1075,6 @@ def overview(
         st.caption(coverage_line(recent, view))
         _stop_wabe(lights, active)
     with right:
-        total = metrics.overall(states)
         st.subheader(f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}")
         st.markdown(kpi_tiles(total), unsafe_allow_html=True)  # nur Zahlen, keine freien Texte
         st.markdown(cycle_card(load), unsafe_allow_html=True)
@@ -1063,10 +1097,8 @@ def overview(
                 "unabhängig vom Zeitraum-Filter links."
             )
         with tab_table:
-            st.dataframe(
+            ui.table(
                 [{k: v for k, v in r.items() if k != "wenig"} for r in heat],
-                hide_index=True,
-                use_container_width=True,
             )
     else:
         st.info("Keine Fahrten im gewählten Zeitraum.")
@@ -1080,11 +1112,7 @@ def overview(
         step=10,
         key="min_trips",
     )
-    quote_col = {
-        "Echtzeitquote %": st.column_config.ProgressColumn(
-            "Echtzeitquote %", min_value=0, max_value=100, format="%.1f %%", color="#338ced"
-        )
-    }
+    quote_col = {"Echtzeitquote %": ui.quote_column("Echtzeitquote %")}
     tab_op, tab_line, tab_stop, tab_runs, tab_alerts = st.tabs(
         ["Betreiber", "Linien", "Abfahrtsorte", "Messungen 24 h", "Alarme 7 Tage"]
     )
@@ -1103,14 +1131,14 @@ def overview(
                     else ""
                 )
             )
-            st.dataframe(shown, hide_index=True, use_container_width=True, column_config=quote_col)
+            ui.table(shown, quote_col)
     with tab_alerts:
         st.caption("Aktive und in den letzten 7 Tagen behobene Alarme (je Alarm die letzte Störung).")
-        st.dataframe(alarm_history(history_rows, tz, now), hide_index=True, use_container_width=True)
+        ui.table(alarm_history(history_rows, tz, now))
     with tab_runs:
         failed = [r for r in runs if not r.ok]
         st.caption(f"{len(runs)} Messungen, davon {len(failed)} fehlgeschlagen.")
-        st.dataframe(
+        ui.table(
             [
                 {
                     "Zeit": r.run_ts.astimezone(tz).strftime("%d.%m. %H:%M"),
@@ -1122,8 +1150,6 @@ def overview(
                 }
                 for r in reversed(runs)
             ],
-            hide_index=True,
-            use_container_width=True,
         )
 
 

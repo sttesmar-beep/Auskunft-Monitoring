@@ -165,7 +165,7 @@ Scheitern danach mehr Messungen (Zeitüberschreitung, „Erfassung gestört“),
 ## Fahrplan für die Abdeckungsquote
 Die Seite „Abdeckung“, Reiter **„RMV-Gebiet“**, braucht als Grundgesamtheit den Soll-Fahrplan (DELFI, frei über
 gtfs.de, ganz Deutschland, einige hundert MB). Der Befehl lädt ihn, zählt die Abfahrten im RMV-Gebiet an einem
-Werktag (nächster Mittwoch) je Fahrplan-Betreiber, Linie und Kreis, speichert nur diese Zahlen und löscht die
+Werktag (von den nächsten 8 Mittwochen der mit den meisten Fahrten, damit Ferien und Feiertage nicht zählen) je Fahrplan-Betreiber, Linie und Kreis, speichert nur diese Zahlen und löscht die
 Datei wieder. Läuft der Befehl in einen Fehler (z. B. unbekanntes Format), bleibt der alte Stand erhalten.
 Den Kreis einer Haltestelle bestimmt er über die Koordinaten und die mitgelieferten Kreisgrenzen
 (gtfs.de hat keine amtlichen Haltestellen-IDs); Dauer etwa 1 Minute, Arbeitsspeicher gut 100 MB.
@@ -326,6 +326,37 @@ sudo nano /etc/rmv-monitor/monitor.env
 sudo systemctl start rmv-monitor-waechter.service && journalctl -u rmv-monitor-waechter -n 20 --no-pager
 ```
 Ohne Problem sendet der Wächter ein normales Lebenszeichen, mit Problem `…/fail` mit der Problemliste.
+
+## Speicherplatz und alte Messdaten
+Gespeichert wird jede gesehene Abfahrt (etwa 300 Byte). Bei rund 80 Haltestellen sind das grob **120 MB am Tag**
+(gemessen 12/2026: 627 MB nach 5,2 Tagen).
+Der Collector löscht deshalb jede Nacht ab 3 Uhr Messungen, die älter sind als „Messdaten aufbewahren“
+(Dashboard, Alarme & Benachrichtigung → Messbetrieb; Standard **30 Tage**, mindestens 30, 0 = unbegrenzt). Die Datei wird dabei nicht kleiner, wächst aber nicht weiter
+(bei 30 Tagen etwa 3,6 GB): SQLite nutzt den frei gewordenen Platz für neue Messungen. Die Zeiträume der Alarme
+sind deshalb auf höchstens 28 Tage begrenzt.
+
+Sicherungen: lokal werden Sicherungen älter als `BEHALTEN_TAGE` Tage gelöscht (Standard 7, in
+`/etc/rmv-monitor/sicherung.conf`; diese Datei geht dem Standard vor). Auf 7 Tage umstellen:
+```bash
+sudo sed -i 's/^BEHALTEN_TAGE=.*/BEHALTEN_TAGE=7/' /etc/rmv-monitor/sicherung.conf
+```
+
+Belegten Platz ansehen:
+```bash
+sudo du -sh /var/lib/rmv-monitor/*
+```
+```bash
+df -h /var/lib/rmv-monitor
+```
+Probelauf (zählt nur, was gelöscht würde):
+```bash
+cd /opt/rmv-monitor && sudo docker compose run --rm collector rmv-monitor aufraeumen --probelauf
+```
+Sofort löschen statt nachts (z. B. bei knappem Platz; `--tage` frei wählbar, mindestens 30):
+```bash
+cd /opt/rmv-monitor && sudo docker compose run --rm collector rmv-monitor aufraeumen --tage 30
+```
+Im Protokoll des Collectors steht nachts „Alte Messdaten gelöscht (vor …): … Messungen, … Abfahrten“.
 
 ## Sicherung
 Sofort sichern:

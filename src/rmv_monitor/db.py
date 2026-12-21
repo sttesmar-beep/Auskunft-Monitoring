@@ -318,6 +318,44 @@ def last_run_ts(conn: sqlite3.Connection) -> datetime | None:
     return from_db_ts(row[0]) if row and row[0] else None
 
 
+_PURGE_SQL = (  # Abfahrten zuerst (verweisen auf runs)
+    "DELETE FROM departures WHERE id IN (SELECT id FROM departures WHERE run_ts < ? LIMIT ?)",
+    "DELETE FROM runs WHERE id IN (SELECT id FROM runs WHERE run_ts < ? LIMIT ?)",
+)
+
+
+def count_before(conn: sqlite3.Connection, before: datetime) -> tuple[int, int]:
+    """Messungen und Abfahrten vor `before` (für den Probelauf)."""
+    ts = to_db_ts(before)
+    runs = conn.execute("SELECT COUNT(*) FROM runs WHERE run_ts < ?", (ts,)).fetchone()[0]
+    deps = conn.execute("SELECT COUNT(*) FROM departures WHERE run_ts < ?", (ts,)).fetchone()[0]
+    return int(runs), int(deps)
+
+
+def purge_before(conn: sqlite3.Connection, before: datetime, batch: int = 20_000) -> tuple[int, int]:
+    """Messungen und Abfahrten vor `before` löschen, in Portionen (je eine kurze Transaktion, damit Collector
+    und Dashboard nicht warten). Liefert (Messungen, Abfahrten). Die Datei wird nicht kleiner; SQLite nutzt
+    den frei gewordenen Platz für neue Messungen."""
+    ts = to_db_ts(before)
+    totals = [0, 0]
+    fk = int(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+    try:
+        for i, sql in enumerate(_PURGE_SQL):
+            if i == 1:
+                # Messungen: ohne Fremdschlüssel-Prüfung (sie durchsuchte je Messung alle Abfahrten, 65 ms je
+                # Zeile). Sicher, weil ihre Abfahrten dieselbe Zeit tragen und eben gelöscht wurden.
+                conn.execute("PRAGMA foreign_keys=OFF")
+            while True:
+                with conn:
+                    n = conn.execute(sql, (ts, batch)).rowcount
+                totals[i] += n
+                if n < batch:
+                    break
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON" if fk else "PRAGMA foreign_keys=OFF")
+    return totals[1], totals[0]
+
+
 def backup(conn: sqlite3.Connection, target: Path) -> None:
     """Konsistente Kopie per SQLite-Backup-API (auch während der Collector schreibt)."""
     target.parent.mkdir(parents=True, exist_ok=True)

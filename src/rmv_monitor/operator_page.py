@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, tzinfo
 
 import streamlit as st
 
-from rmv_monitor import alerts, db, operators
+from rmv_monitor import alerts, db, operators, ui
 
 SEEN_DAYS = 30  # Auswahl beim Ausblenden: Betreiber der letzten 30 Tage
 CHECK_DAYS = 7  # Abgleich Zuordnung <-> gesehene Betreiber
@@ -57,10 +57,8 @@ def _hidden_section(conn: sqlite3.Connection, now: datetime, tz: tzinfo) -> None
         return
     rows = conn.execute("SELECT operator, created_ts FROM operator_hidden ORDER BY operator").fetchall()
     since = {r[0]: db.from_db_ts(r[1]).astimezone(tz).strftime("%d.%m.%Y %H:%M") for r in rows}
-    st.dataframe(
+    ui.table(
         [{"Betreiber": op, "Grund": reason, "seit": since.get(op, "")} for op, reason in hidden.items()],
-        hide_index=True,
-        use_container_width=True,
     )
     c1, c2 = st.columns([3, 2])
     back = c1.selectbox(
@@ -86,10 +84,8 @@ def _itcs_section(conn: sqlite3.Connection, now: datetime) -> None:
             f"{len(multi)} bei mehreren Systemen (zählen in der ITCS-Wabe unter „{operators.MULTI}“ und im "
             "Filter rms-RBL nur, wenn alle ihre Systeme gleich sind)."
         )
-        st.dataframe(
+        ui.table(
             [{"ITCS": a.itcs, "rms-RBL": "Ja" if a.rms else "Nein", "Betreiber": a.operator} for a in rows],
-            hide_index=True,
-            use_container_width=True,
         )
         _check(conn, now, view)
         with st.expander("Zuordnung als Text (zum Kopieren in die Tabellenkalkulation)"):
