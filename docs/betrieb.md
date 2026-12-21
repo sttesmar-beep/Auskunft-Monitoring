@@ -186,6 +186,10 @@ die Datei ein anderes Format als erwartet – Ausgabe an die Entwicklung geben. 
 ```bash
 echo '17 3 2 * * root cd /opt/rmv-monitor && docker compose run --rm collector nice -n 19 rmv-monitor fahrplan >> /var/log/rmv-monitor-fahrplan.log 2>&1' | sudo tee /etc/cron.d/rmv-monitor-fahrplan
 ```
+Nach dem Update auf Schema 9 (Linien über Haltestellen wiederfinden) den Fahrplan **einmal neu einlesen**
+(Befehl oben); bis dahin zeigt die Seite einen Hinweis. Die Lage der Haltestellen sammelt der Collector ab der
+nächsten Messrunde selbst.
+
 Danach auf der Seite „Abdeckung“ → „RMV-Gebiet“ → „Fahrplan-Betreiber“ nachsehen, welche Betreiber „keine“
 Zuordnung haben (Name im Fahrplan anders als in der Auskunft), und sie im Reiter „Zuordnung“ nachtragen.
 

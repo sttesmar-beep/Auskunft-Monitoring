@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -138,6 +138,33 @@ _MIGRATIONS: dict[int, str] = {
         operator  TEXT NOT NULL
     );
     """,
+    # 9: Linien im Fahrplan wiederfinden: Lage der Abfahrtsorte aus der Auskunft (places), DLID je Linie
+    #    (line_ids, nur gesammelt) und welche Fahrplan-Linien an welcher Fahrplan-Haltestelle halten
+    #    (gtfs_stop_lines, mit `rmv-monitor fahrplan` ersetzt). Abgleich: metrics.line_operators.
+    9: """
+    CREATE TABLE places (
+        stop_id  TEXT NOT NULL,
+        name     TEXT NOT NULL,
+        lon      REAL NOT NULL,
+        lat      REAL NOT NULL,
+        last_ts  TEXT NOT NULL,
+        PRIMARY KEY (stop_id, name)
+    );
+    CREATE TABLE line_ids (
+        operator  TEXT NOT NULL,
+        line      TEXT NOT NULL,
+        line_id   TEXT NOT NULL,
+        last_ts   TEXT NOT NULL,
+        PRIMARY KEY (operator, line, line_id)
+    );
+    CREATE TABLE gtfs_stop_lines (
+        lon     REAL NOT NULL,
+        lat     REAL NOT NULL,
+        agency  TEXT NOT NULL,
+        line    TEXT NOT NULL,
+        PRIMARY KEY (lon, lat, agency, line)
+    );
+    """,
 }
 
 
@@ -239,7 +266,51 @@ def save_run(conn: sqlite3.Connection, result: RunResult) -> int:
                 for d in result.departures
             ],
         )
+        places = sorted(
+            {
+                (d.stop_id, d.from_stop, d.lon, d.lat, run_ts)
+                for d in result.departures
+                if d.lon is not None and d.lat is not None
+            }
+        )
+        if places:  # nur dann: DOM-Fallback und alte Testdaten haben keine Lage
+            conn.executemany(
+                "INSERT INTO places (stop_id, name, lon, lat, last_ts) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (stop_id, name) DO UPDATE SET lon = excluded.lon, lat = excluded.lat, "
+                "last_ts = excluded.last_ts",
+                places,
+            )
+        line_ids = sorted({(d.operator, d.line, d.line_id, run_ts) for d in result.departures if d.line_id})
+        if line_ids:
+            conn.executemany(
+                "INSERT INTO line_ids (operator, line, line_id, last_ts) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (operator, line, line_id) DO UPDATE SET last_ts = excluded.last_ts",
+                line_ids,
+            )
     return run_id
+
+
+def has_table(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (name,))
+    return bool(row.fetchone()[0])
+
+
+def load_places(conn: sqlite3.Connection) -> dict[tuple[str, str], tuple[float, float]]:
+    """Lage der Abfahrtsorte: (abgefragte Haltestelle, Abfahrtsort) -> (Länge, Breite); leer vor Schema 9."""
+    if not has_table(conn, "places"):
+        return {}
+    rows = conn.execute("SELECT stop_id, name, lon, lat FROM places ORDER BY stop_id, name")
+    return {(r[0], r[1]): (float(r[2]), float(r[3])) for r in rows}
+
+
+def load_line_ids(conn: sqlite3.Connection) -> dict[tuple[str, str], list[str]]:
+    """DLID je (Betreiber, Linie) aus der Auskunft, sortiert; leer vor Schema 9."""
+    if not has_table(conn, "line_ids"):
+        return {}
+    out: dict[tuple[str, str], list[str]] = {}
+    for op, line, lid in conn.execute("SELECT operator, line, line_id FROM line_ids ORDER BY 1, 2, 3"):
+        out.setdefault((op, line), []).append(lid)
+    return out
 
 
 def last_run_ts(conn: sqlite3.Connection) -> datetime | None:

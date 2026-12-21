@@ -16,7 +16,7 @@ from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import config, gtfs, metrics, operators, stops
+from rmv_monitor import config, db, gtfs, metrics, operators, stops
 
 THIN = "dünn"
 OK = "ok"
@@ -359,10 +359,10 @@ AUTO = "(automatisch)"
 IGNORED = "(nicht zählen)"
 FEED_HELP = (
     "Grundgesamtheit: alle Abfahrten im RMV-Gebiet laut Soll-Fahrplan (DELFI) an einem Werktag. "
-    "**Betreiber gemessen**: Der Betreiber kam im Zeitraum an einer unserer Haltestellen vor – seine "
-    "Echtzeitquote ist damit bekannt, auch für Fahrten anderswo. **Linie gesehen**: strenger, die Linie "
-    "selbst "
-    "kam vor. Lücken: Reiter „Landkreise“ (wo) und „Fahrplan-Betreiber“ (wer)."
+    "**Linie gesehen**: Die Linie fuhr im Zeitraum an einer unserer Haltestellen ab (gleiche Liniennummer an "
+    "einer Fahrplan-Haltestelle im Umkreis von 300 m) – dann zählen alle ihre Abfahrten im Gebiet. "
+    "**Betreiber gemessen**: weiter gefasst, der Betreiber der Linie kam vor – seine Echtzeitquote ist damit "
+    "bekannt, auch für Fahrten anderswo. Lücken: Reiter „Landkreise“ (wo) und „Fahrplan-Betreiber“ (wer)."
 )
 
 
@@ -408,8 +408,8 @@ def agency_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
         out.append(
             {
                 "Fahrplan-Betreiber": m.agency,
-                "Betreiber in der Auskunft": m.operator or "–",
-                "Zuordnung": "von Hand" if m.manual else "gleicher Name" if m.operator else "keine",
+                "Betreiber in der Auskunft": m.operator or ", ".join(m.via_lines) or "–",
+                "Zuordnung": _how(m),
                 "gemessen": "ja" if sh.op_covered else "nein",
                 "Abfahrten/Tag": sh.departures,
                 "Linien gesehen %": _share(sh.line_share),
@@ -420,11 +420,23 @@ def agency_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
     )
 
 
+def _how(m: metrics.AgencyMatch) -> str:
+    """Wie der Fahrplan-Betreiber zugeordnet ist (Spalte „Zuordnung“)."""
+    if m.manual:
+        return "von Hand"
+    if m.operator and metrics.norm_operator(m.operator) == metrics.norm_operator(m.agency):
+        return "gleicher Name"
+    if m.operator:
+        return "über Linien"
+    return "mehrere (über Linien)" if m.via_lines else "keine"
+
+
 def line_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
     return [
         {
             "Linie": r.line,
             "Fahrplan-Betreiber": r.agency,
+            "Betreiber in der Auskunft": r.operator or "–",
             "Abfahrten/Tag": r.departures,
             "Betreiber gemessen": "ja" if r.measured else "nein",
             "Linie gesehen": "ja" if r.seen else "nein",
@@ -452,8 +464,9 @@ def feed_section(
     manual = gtfs.mapping(conn)
     agencies = sorted({v.agency for v in stored.rows}, key=lambda a: (a.casefold(), a))
     known = {s.operator for s in states if s.operator} | set(view.systems) | set(view.hidden)
-    matches = metrics.match_agencies(agencies, known, manual, gtfs.IGNORE)
-    cov = metrics.feed_coverage(stored.rows, matches, states, excluded_ops, gtfs.DISTRICTS)
+    line_ops = metrics.line_operators(states, db.load_places(conn), stored.stop_lines)
+    matches = metrics.match_agencies(agencies, known, manual, gtfs.IGNORE, line_ops)
+    cov = metrics.feed_coverage(stored.rows, matches, states, excluded_ops, gtfs.DISTRICTS, line_ops)
     t = cov.total
 
     c1, c2, c3 = st.columns(3)
@@ -469,6 +482,12 @@ def feed_section(
     )
     for w in stored.warnings:
         st.warning(w)
+    if not stored.stop_lines:
+        st.warning(
+            "Fahrplan vor dem Update eingelesen: Linien werden nur über die Zuordnung erkannt. Einmal neu "
+            "einlesen: `cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor "
+            "fahrplan`"
+        )
     st.caption(FEED_HELP)
 
     t_dist, t_ag, t_lines, t_map = st.tabs(["Landkreise", "Fahrplan-Betreiber", "Linien", "Zuordnung"])
@@ -476,14 +495,23 @@ def feed_section(
         st.dataframe(district_rows(cov), hide_index=True, use_container_width=True, column_config=_SHARE_COLS)
     with t_ag:
         st.caption(
-            "„keine“ Zuordnung = Name im Fahrplan weicht von der Auskunft ab – im Reiter „Zuordnung“ "
-            "nachtragen, sonst zählt der Betreiber als nicht gemessen."
+            "„über Linien“ = seine Linien wurden an unseren Haltestellen wiedergefunden. „mehrere“ = "
+            "Aufgabenträger mit Linien verschiedener Betreiber (z. B. traffiQ): zählt je Linie. „keine“ = "
+            "nichts wiedergefunden – bei Bedarf im Reiter „Zuordnung“ von Hand nachtragen."
         )
         st.dataframe(agency_rows(cov), hide_index=True, use_container_width=True, column_config=_SHARE_COLS)
     with t_lines:
         st.dataframe(line_rows(cov), hide_index=True, use_container_width=True)
     with t_map:
-        _mapping_editor(conn, cov, manual, known, now)
+        _mapping_editor(conn, cov, manual, known, now, line_ops)
+
+
+def _auto_text(found: metrics.AgencyMatch | None) -> str:
+    if found is None:
+        return "–"
+    if found.operator:
+        return found.operator
+    return f"mehrere: {', '.join(found.via_lines)}" if found.via_lines else "–"
 
 
 def mapping_table(
@@ -500,7 +528,7 @@ def mapping_table(
             {
                 "Fahrplan-Betreiber": m.agency,
                 "Abfahrten/Tag": sh.departures,
-                "automatisch erkannt": found.operator if found and found.operator else "–",
+                "automatisch erkannt": _auto_text(found),
                 "Zuordnung": choice,
             }
         )
@@ -541,6 +569,7 @@ def _mapping_editor(
     manual: dict[str, str],
     known: set[str],
     now: datetime,
+    line_ops: dict[tuple[str, str], frozenset[str]] | None = None,
 ) -> None:
     msg = st.session_state.pop("feed_map_msg", None)
     if msg:
@@ -551,7 +580,7 @@ def _mapping_editor(
         "(ohne Rechtsform). „(nicht zählen)“ = gehört nicht zur Grundgesamtheit (z. B. Fernverkehr)."
     )
     options = [AUTO, IGNORED, *sorted(known | {v for v in manual.values() if v}, key=str.casefold)]
-    auto = metrics.match_agencies([m.agency for m, _s in cov.agencies], known, {})
+    auto = metrics.match_agencies([m.agency for m, _s in cov.agencies], known, {}, gtfs.IGNORE, line_ops)
     table = mapping_table(cov, manual, auto)
     edited = st.data_editor(
         table,

@@ -151,14 +151,18 @@ oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Be
 - **RMV-Gebiet (Abdeckungsquote):** Welcher Anteil **aller Abfahrten im RMV-Gebiet** laut Soll-Fahrplan
   (DELFI, ein Werktag, 5 kreisfreie Städte und 16 Landkreise in Hessen; Haltestellen über ihre Lage
   den Kreisen zugeordnet, Grenzen © GeoBasis-DE / BKG) ist erfasst?
-  - **Betreiber gemessen** = der Betreiber kam im Zeitraum an einer unserer Haltestellen vor. Ein Betreiber
-    nutzt in seinem Gebiet in der Regel ein ITCS; seine Echtzeitquote ist damit auch für Fahrten bekannt, an
-    deren Haltestellen wir nicht messen. Das ist die Hauptzahl.
-  - **Linien gesehen** = strenger, die Linie selbst kam vor (Liniennummer ohne „Bus“ usw. verglichen).
+  - **Linien gesehen** = die Linie fuhr im Zeitraum an einer unserer Haltestellen ab; dann zählen **alle** ihre
+    Abfahrten im RMV-Gebiet. Wiedergefunden wird sie im Fahrplan über die Liniennummer (ohne „Bus“ usw.) an
+    einer Fahrplan-Haltestelle im Umkreis von 300 m – unabhängig vom Betreibernamen (gtfs.de nennt oft
+    Aufgabenträger wie traffiQ oder RMV statt der Betreiber).
+  - **Betreiber gemessen** = weiter gefasst: der Betreiber der Linie kam im Zeitraum vor. Ein Betreiber nutzt
+    in seinem Gebiet in der Regel ein ITCS; seine Echtzeitquote ist damit auch für Fahrten bekannt, an deren
+    Haltestellen wir nicht messen.
   - Reiter **Landkreise** (wo fehlt Abdeckung, geringste zuerst), **Fahrplan-Betreiber** (wer fehlt, nicht
     gemessene mit den meisten Abfahrten zuerst), **Linien**, **Zuordnung**.
   - **Zuordnung:** Fahrplan und Auskunft nennen Betreiber manchmal verschieden. „(automatisch)“ = gleicher Name
-    ohne Rechtsform und Satzzeichen. Sonst den Betreiber der Auskunft auswählen oder „(nicht zählen)“
+    ohne Rechtsform und Satzzeichen, sonst „über Linien“ (alle wiedergefundenen Linien gehören einem
+    Betreiber); „mehrere“ = Aufgabenträger mit Linien verschiedener Betreiber, zählt je Linie. Sonst den Betreiber der Auskunft auswählen oder „(nicht zählen)“
     (z. B. Fernverkehr, gehört nicht zur Grundgesamtheit) und speichern; Änderungen stehen im Protokoll.
     Ausgeblendete Betreiber zählen nicht zur Grundgesamtheit (mit Haken oben wieder).
   - Den Fahrplan liest der Server monatlich ein (`docs/betrieb.md`, „Fahrplan für die Abdeckungsquote“); Stichtag

@@ -12,6 +12,7 @@ Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 from collections import defaultdict
@@ -702,6 +703,7 @@ class AgencyMatch:
     operator: str | None  # None = keine Entsprechung
     manual: bool  # von Hand zugeordnet (sonst gleicher Name erkannt)
     ignored: bool  # von Hand „nicht zählen“
+    via_lines: tuple[str, ...] = ()  # Betreiber der Auskunft, deren Linien im Fahrplan wiedergefunden wurden
 
 
 @dataclass(frozen=True)
@@ -723,21 +725,78 @@ class FeedCoverage:
     excluded: int  # Abfahrten nicht gezählt („nicht zählen“ oder ausgeblendeter Betreiber)
 
 
+LINE_RADIUS_M = (
+    300.0  # gemessener Abfahrtsort und Fahrplan-Haltestelle gelten bis zu diesem Abstand als gleich
+)
+
+
+def _distance_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    """Abstand in Metern (flach gerechnet; genau genug für einige hundert Meter)."""
+    dx = (lon2 - lon1) * 111_320.0 * math.cos(math.radians((lat1 + lat2) / 2))
+    dy = (lat2 - lat1) * 110_540.0
+    return math.hypot(dx, dy)
+
+
+def line_operators(
+    states: Iterable[TripState],
+    places: dict[tuple[str, str], tuple[float, float]],
+    stop_lines: Iterable[Any],
+    radius_m: float = LINE_RADIUS_M,
+) -> dict[tuple[str, str], frozenset[str]]:
+    """Gemessene Linien im Fahrplan wiederfinden: Eine Fahrplan-Linie (agency, line) gilt als gesehen, wenn
+    eine gemessene Fahrt mit derselben Liniennummer (norm_line) an einem Abfahrtsort im Umkreis `radius_m`
+    einer Fahrplan-Haltestelle dieser Linie abfuhr. Ergebnis: Fahrplan-Linie -> Betreiber der Auskunft.
+    `places`: (abgefragte Haltestelle, Abfahrtsort) -> (Länge, Breite); `stop_lines`: gtfs.StopLine."""
+    seen: dict[tuple[str, str, str], set[str]] = defaultdict(
+        set
+    )  # (Haltestelle, Ort, norm. Linie) -> Betreiber
+    for s in states:
+        if s.operator and (s.stop_id, s.from_stop) in places:
+            seen[(s.stop_id, s.from_stop, norm_line(s.line))].add(s.operator)
+    if not seen:
+        return {}
+    by_line: dict[str, list[Any]] = defaultdict(list)
+    for sl in stop_lines:
+        by_line[norm_line(sl.line)].append(sl)
+    deg = radius_m / 110_000.0  # Vorfilter (Breite; Länge großzügig mit Faktor 2)
+    out: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for (stop_id, name, line), ops in seen.items():
+        lon, lat = places[(stop_id, name)]
+        for sl in by_line.get(line, ()):
+            if (
+                abs(sl.lat - lat) <= deg
+                and abs(sl.lon - lon) <= 2 * deg
+                and (_distance_m(lon, lat, sl.lon, sl.lat) <= radius_m)
+            ):
+                out[(sl.agency, sl.line)] |= ops
+    return {k: frozenset(v) for k, v in sorted(out.items())}
+
+
 def match_agencies(
-    agencies: Iterable[str], known: Iterable[str], manual: dict[str, str], ignore: str = ""
+    agencies: Iterable[str],
+    known: Iterable[str],
+    manual: dict[str, str],
+    ignore: str = "",
+    line_ops: dict[tuple[str, str], frozenset[str]] | None = None,
 ) -> dict[str, AgencyMatch]:
-    """Zuordnung: von Hand gepflegt geht vor, sonst gleicher Name (normiert); bei mehreren Treffern der erste
-    nach Alphabet."""
+    """Zuordnung: von Hand gepflegt geht vor, sonst gleicher Name (normiert; bei mehreren Treffern der erste
+    nach Alphabet), sonst der eine Betreiber, dessen Linien im Fahrplan wiedergefunden wurden
+    (line_operators; bei mehreren keiner – Aufgabenträger wie traffiQ bündeln Linien mehrerer Betreiber)."""
+    found: dict[str, set[str]] = defaultdict(set)
+    for (agency, _line), ops in (line_ops or {}).items():
+        found[agency] |= ops
     by_norm: dict[str, str] = {}
     for op in sorted(set(known), key=lambda k: (k.casefold(), k)):
         by_norm.setdefault(norm_operator(op), op)
     out = {}
     for agency in agencies:
+        via = tuple(sorted(found.get(agency, ()), key=lambda k: (k.casefold(), k)))
         if agency in manual:
             op = manual[agency]
-            out[agency] = AgencyMatch(agency, op if op != ignore else None, True, op == ignore)
+            out[agency] = AgencyMatch(agency, op if op != ignore else None, True, op == ignore, via)
         else:
-            out[agency] = AgencyMatch(agency, by_norm.get(norm_operator(agency)), False, False)
+            op_auto = by_norm.get(norm_operator(agency)) or (via[0] if len(via) == 1 else None)
+            out[agency] = AgencyMatch(agency, op_auto, False, False, via)
     return out
 
 
@@ -747,9 +806,15 @@ def feed_coverage(
     states: Iterable[TripState],
     excluded_ops: frozenset[str],
     districts: Iterable[str],
+    line_ops: dict[tuple[str, str], frozenset[str]] | None = None,
 ) -> FeedCoverage:
     """Abdeckungsquote je Kreis, Fahrplan-Betreiber und Linie. `volume`: gtfs.Volume (agency, line, district,
-    departures); `states`: gemessene Fahrten im Zeitraum (ohne ausgeblendete Betreiber, wie angezeigt)."""
+    departures); `states`: gemessene Fahrten im Zeitraum (ohne ausgeblendete Betreiber, wie angezeigt).
+
+    Linie gesehen: im Fahrplan an einer gemessenen Haltestelle wiedergefunden (`line_ops` aus line_operators)
+    oder – bei zugeordnetem Betreiber – dieselbe Liniennummer gemessen. Alle Abfahrten der Linie im Gebiet
+    zählen dann. Betreiber gemessen: Linie gesehen oder ihr (zugeordneter) Betreiber kam im Zeitraum vor."""
+    geo = line_ops or {}
     seen_ops: set[str] = set()
     seen_lines: set[tuple[str, str]] = set()
     for s in states:
@@ -764,8 +829,9 @@ def feed_coverage(
         if m.ignored or (m.operator is not None and m.operator in excluded_ops):
             excluded += v.departures
             continue
-        measured = m.operator is not None and m.operator in seen_ops
-        seen = measured and (m.operator, norm_line(v.line)) in seen_lines
+        op_seen = m.operator is not None and m.operator in seen_ops
+        seen = (v.agency, v.line) in geo or (op_seen and (m.operator, norm_line(v.line)) in seen_lines)
+        measured = seen or op_seen
         add = (v.departures, v.departures if measured else 0, v.departures if seen else 0)
         for cell in (
             per_district.setdefault(v.district, [0, 0, 0]),
@@ -788,7 +854,9 @@ def feed_coverage(
             LineCoverage(
                 agency=a,
                 line=ln,
-                operator=(matches.get(a) or AgencyMatch(a, None, False, False)).operator,
+                operator=", ".join(sorted(geo[(a, ln)], key=lambda k: (k.casefold(), k)))
+                if (a, ln) in geo
+                else (matches.get(a) or AgencyMatch(a, None, False, False)).operator,
                 departures=c[0],
                 measured=c[1] > 0,
                 seen=c[2] > 0,

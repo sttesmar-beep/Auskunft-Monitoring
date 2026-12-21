@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from rmv_monitor.db import from_db_ts, to_db_ts
+from rmv_monitor.db import from_db_ts, has_table, to_db_ts
 from rmv_monitor.districts import DistrictLocator, default_locator, parse_coord
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,17 @@ class Volume:
     departures: int
 
 
+@dataclass(frozen=True, order=True)
+class StopLine:
+    """Fahrplan-Linie hält an einer Fahrplan-Haltestelle (Lage WGS84) im Gebiet – zum Wiederfinden gemessener
+    Linien (metrics.line_operators)."""
+
+    lon: float
+    lat: float
+    agency: str
+    line: str
+
+
 @dataclass(frozen=True)
 class FeedInfo:
     day: date  # Stichtag
@@ -93,6 +104,7 @@ class FeedInfo:
     warnings: tuple[str, ...] = ()
     stops_coord: int = 0  # Haltestellen ohne Kreisschlüssel, aber mit Koordinaten
     stops_area_coord: int = 0  # davon im RMV-Gebiet (Kreis über die Grenzen bestimmt)
+    stop_lines: tuple[StopLine, ...] = ()  # welche Linie an welcher Haltestelle abfährt (sortiert)
 
 
 def district_of(stop_id: str) -> str | None:
@@ -129,9 +141,11 @@ def _rows(zf: zipfile.ZipFile, name: str, required: bool = True) -> Iterator[dic
 
 def _count_departures(
     zf: zipfile.ZipFile, trip_route: dict[str, int], stop_district: dict[str, str]
-) -> Counter[tuple[int, str]]:
-    """Abfahrten je (Linie, Kreis) aus stop_times.txt (groß: ohne dict je Zeile gelesen)."""
+) -> tuple[Counter[tuple[int, str]], set[tuple[str, int]]]:
+    """Abfahrten je (Linie, Kreis) aus stop_times.txt (groß: ohne dict je Zeile gelesen); dazu, welche
+    Linie an welcher Haltestelle abfährt."""
     counts: Counter[tuple[int, str]] = Counter()
+    served: set[tuple[str, int]] = set()
     try:
         raw = zf.open("stop_times.txt")
     except KeyError:
@@ -145,9 +159,7 @@ def _count_departures(
             raise FeedError("stop_times.txt ohne Spalte trip_id oder stop_id") from None
         i_pick = header.index("pickup_type") if "pickup_type" in header else None
         width = max(i_trip, i_stop, i_pick or 0)
-        pending: tuple[int, str] | None = (
-            None  # Halt der laufenden Fahrt; zählt erst, wenn ein weiterer folgt
-        )
+        pending: tuple[int, str, str] | None = None  # Halt der laufenden Fahrt; zählt erst mit einem weiteren
         current = ""
         for values in reader:
             if len(values) <= width:
@@ -156,15 +168,17 @@ def _count_departures(
             if tid != current:
                 current, pending = tid, None  # pending war der letzte Halt der vorigen Fahrt (Ankunft)
             elif pending is not None:
-                counts[pending] += 1
+                counts[pending[:2]] += 1
+                served.add((pending[2], pending[0]))
                 pending = None
             idx = trip_route.get(tid)
             if idx is None:
                 continue
-            code = stop_district.get(values[i_stop].strip())
+            sid = values[i_stop].strip()
+            code = stop_district.get(sid)
             if code is not None and (i_pick is None or values[i_pick].strip() != "1"):
-                pending = (idx, code)
-    return counts
+                pending = (idx, code, sid)
+    return counts, served
 
 
 def _date(value: str) -> date:
@@ -231,16 +245,17 @@ def read_feed(
         single = next(iter(agencies.values())) if len(agencies) == 1 else ""
 
         stop_district: dict[str, str] = {}
+        stop_coord: dict[str, tuple[float, float]] = {}
         total = with_dhid = with_coord = area_coord = 0
         samples: list[str] = []
         for r in _rows(zf, "stops.txt"):
             sid = r.get("stop_id", "").strip()
             total += 1
             code = district_of(sid)
+            coord = parse_coord(r.get("stop_lat", ""), r.get("stop_lon", ""))
             if code is not None:
                 with_dhid += 1
             else:
-                coord = parse_coord(r.get("stop_lat", ""), r.get("stop_lon", ""))
                 if coord is None:
                     if len(samples) < 5:
                         samples.append(sid)
@@ -255,6 +270,8 @@ def read_feed(
                     area_coord += 1
             if code in area:
                 stop_district[sid] = code
+                if coord is not None:
+                    stop_coord[sid] = coord
         if not total or (with_dhid + with_coord) / total < MIN_LOCATED_SHARE:
             raise FeedError(
                 f"Nur {with_dhid + with_coord} von {total} Haltestellen mit Kreisschlüssel (de:XXXXX:…) "
@@ -280,7 +297,7 @@ def read_feed(
                 if idx is not None:
                     trip_route[r["trip_id"].strip()] = idx
 
-        counts = _count_departures(zf, trip_route, stop_district)
+        counts, served = _count_departures(zf, trip_route, stop_district)
 
         warnings = []
         if any(True for _ in _rows(zf, "frequencies.txt", required=False)):
@@ -290,6 +307,7 @@ def read_feed(
     for (idx, code), n in counts.items():
         agency, line = keys[idx]
         merged[(agency, line, code)] += n
+    stop_lines = sorted({StopLine(*stop_coord[sid], *keys[idx]) for sid, idx in served if sid in stop_coord})
     out = [Volume(a, ln, c, n) for (a, ln, c), n in merged.items()]
     out.sort(key=lambda v: (v.agency.casefold(), v.line.casefold(), v.district, v.agency, v.line))
     info = FeedInfo(
@@ -303,6 +321,7 @@ def read_feed(
         warnings=tuple(warnings),
         stops_coord=with_coord,
         stops_area_coord=area_coord,
+        stop_lines=tuple(stop_lines),
     )
     return out, info
 
@@ -350,13 +369,13 @@ def store(conn: sqlite3.Connection, rows: list[Volume], info: FeedInfo, source: 
             "INSERT INTO gtfs_volume (agency, line, district, departures) VALUES (?, ?, ?, ?)",
             [(v.agency, v.line, v.district, v.departures) for v in rows],
         )
+        conn.execute("DELETE FROM gtfs_stop_lines")
+        conn.executemany(
+            "INSERT OR IGNORE INTO gtfs_stop_lines (lon, lat, agency, line) VALUES (?, ?, ?, ?)",
+            [(s.lon, s.lat, s.agency, s.line) for s in info.stop_lines],
+        )
         conn.execute("DELETE FROM gtfs_meta")
         conn.executemany("INSERT INTO gtfs_meta (key, value) VALUES (?, ?)", sorted(meta.items()))
-
-
-def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (name,))
-    return bool(row.fetchone()[0])
 
 
 @dataclass(frozen=True)
@@ -366,11 +385,12 @@ class Stored:
     imported: datetime
     source: str
     warnings: tuple[str, ...]
+    stop_lines: list[StopLine]  # leer, wenn vor Schema 9 eingelesen (dann neu einlesen)
 
 
 def load(conn: sqlite3.Connection) -> Stored | None:
     """Eingelesener Fahrplan; None, wenn noch keiner eingelesen wurde (oder Datenbank vor Schema 8)."""
-    if not _has_table(conn, "gtfs_meta"):
+    if not has_table(conn, "gtfs_meta"):
         return None
     meta = {r[0]: r[1] for r in conn.execute("SELECT key, value FROM gtfs_meta ORDER BY key")}
     if "day" not in meta:
@@ -387,12 +407,20 @@ def load(conn: sqlite3.Connection) -> Stored | None:
         imported=from_db_ts(meta["imported_ts"]),
         source=meta.get("source", ""),
         warnings=tuple(json.loads(meta.get("warnings") or "[]")),
+        stop_lines=[
+            StopLine(float(r[0]), float(r[1]), r[2], r[3])
+            for r in conn.execute(
+                "SELECT lon, lat, agency, line FROM gtfs_stop_lines ORDER BY lon, lat, agency, line"
+            )
+        ]
+        if has_table(conn, "gtfs_stop_lines")
+        else [],
     )
 
 
 def mapping(conn: sqlite3.Connection) -> dict[str, str]:
     """Von Hand gepflegte Zuordnung Fahrplan-Betreiber -> Betreiber der Auskunft (IGNORE = nicht zählen)."""
-    if not _has_table(conn, "gtfs_agency_map"):
+    if not has_table(conn, "gtfs_agency_map"):
         return {}
     return dict(conn.execute("SELECT agency, operator FROM gtfs_agency_map ORDER BY agency").fetchall())
 

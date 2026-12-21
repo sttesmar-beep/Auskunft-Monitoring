@@ -90,6 +90,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
     **genau** dem RMV-Vorschlag entsprechen. Cookie-Dialog nur „Auswahl bestätigen“.
   - Fahrplan (`gtfs.py`, gtfs.de): Kreis je Haltestelle über Koordinaten und Kreisgrenzen (`districts.py`,
     Datei aus `tools/kreisgrenzen.py`); `gtfs.DISTRICTS` und Grenzdatei nur gemeinsam ändern (Test prüft das).
+    Linien gesehen = Liniennummer + Haltestellenlage (`metrics.line_operators`, nicht der Betreibername);
+    DLID der Auskunft wird gesammelt (`line_ids`), gtfs.de hat keine.
   - HAFAS-Feldzuordnung (`hafas.py`) am 16.12.2026 mit echten Daten geprüft (`tests/daten/stationboard_echt.json`).
     DOM-Fallback (`dom.py`) ist noch **nicht mit echten Daten verifiziert**.
   - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).

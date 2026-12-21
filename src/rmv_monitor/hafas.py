@@ -5,7 +5,8 @@ stbStop.dTimeS = Soll, stbStop.dTimeR = Prognose (fehlt = keine Echtzeit; die Ap
 keine, selbst wenn dProgType = PROGNOSED), stbStop.dCncl = Ausfall, prodL[].name = Linie (so von RMV
 geliefert, z. B. „Bus 11“, „BusGI-21“, „RB41“), prodL[].oprX -> opL[].name = Betreiber,
 jnyL[].jid = Fahrt-ID (Ringlinien: dieselbe jid mehrfach je Haltestelle), dirTxt = Ziel,
-locL[stbStop.locX] = Abfahrtsort (die Tafel enthält auch Nachbarhaltestellen).
+locL[stbStop.locX] = Abfahrtsort (die Tafel enthält auch Nachbarhaltestellen), dessen crd.x/crd.y =
+Länge/Breite in Millionstel Grad, prodL[].prodCtx.lineId = DLID der Linie (z. B. „de:rmv:00004300:“).
 """
 
 from __future__ import annotations
@@ -63,6 +64,20 @@ def _text(value: Any) -> str:
     return " ".join(str(value).split()) if value is not None else ""
 
 
+def _coord(loc: dict[str, Any]) -> tuple[float | None, float | None]:
+    """(Länge, Breite) aus loc.crd (Millionstel Grad); (None, None), wenn fehlt oder unplausibel."""
+    crd = loc.get("crd")
+    if not isinstance(crd, dict):
+        return None, None
+    x, y = crd.get("x"), crd.get("y")
+    if not isinstance(x, int) or not isinstance(y, int) or isinstance(x, bool) or isinstance(y, bool):
+        return None, None
+    lon, lat = x / 1e6, y / 1e6
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90) or (x == 0 and y == 0):
+        return None, None
+    return lon, lat
+
+
 def parse_station_board(res: dict[str, Any], stop_id: str, tz: ZoneInfo) -> list[Departure]:
     common = res.get("common") or {}
     prod_l = common.get("prodL") or []
@@ -87,7 +102,9 @@ def parse_station_board(res: dict[str, Any], stop_id: str, tz: ZoneInfo) -> list
         prod = _get(prod_l, prod_x)
         line = _text(prod.get("name") or prod.get("nameS") or (prod.get("prodCtx") or {}).get("name"))
         operator = _text(_get(op_l, prod.get("oprX")).get("name"))
-        from_stop = _text(_get(loc_l, stb.get("locX")).get("name"))
+        loc = _get(loc_l, stb.get("locX"))
+        from_stop = _text(loc.get("name"))
+        lon, lat = _coord(loc)
         cancelled = bool(stb.get("dCncl") or jny.get("isCncl"))
         trip_id = _text(jny.get("jid")) or f"net:{line}|{jny.get('dirTxt', '')}|{planned.isoformat()}"
         out.append(
@@ -102,6 +119,9 @@ def parse_station_board(res: dict[str, Any], stop_id: str, tz: ZoneInfo) -> list
                 cancelled=cancelled,
                 source="net",
                 trip_id=trip_id,
+                line_id=_text((prod.get("prodCtx") or {}).get("lineId")),
+                lon=lon,
+                lat=lat,
             )
         )
     return out

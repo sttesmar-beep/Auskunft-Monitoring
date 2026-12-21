@@ -18,6 +18,9 @@ class Departure:
     cancelled: bool
     source: str  # "net" oder "dom"
     trip_id: str
+    line_id: str = ""  # DLID der Linie aus der Auskunft (z. B. „de:rmv:00004300:“), sonst leer
+    lon: float | None = None  # Lage des Abfahrtsorts (WGS84), falls die Auskunft sie liefert
+    lat: float | None = None
 
     @property
     def delay_min(self) -> int | None:
