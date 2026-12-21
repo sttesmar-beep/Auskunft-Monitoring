@@ -165,10 +165,24 @@ Vier Reiter:
 Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`; Erklärungen hinter den „?“): Wie gut erfassen die abgefragten Haltestellen die
 Betreiber und ITCS-Systeme? Zeitraum 1, 7 oder 14 Tage (Standard 7). **Dünn** = an weniger als 2 Haltestellen
 oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Betreiber zählen nur mit Haken.
-- **Optimieren:** (1) dünn abgedeckte Betreiber, rms-RBL zuerst – hier hilft eine weitere Haltestelle;
-  (2) Haltestellen **ohne eigenen Beitrag** (alle ihre Betreiber erfasst eine andere Haltestelle vollständig)
-  mit der Messzeit, die Weglassen sparen würde; (3) **unverzichtbare** Haltestellen (einziger Messpunkt für
-  mindestens einen Betreiber).
+- **Optimieren:**
+  1. dünn abgedeckte Betreiber, rms-RBL zuerst – hier hilft eine weitere Haltestelle;
+  2. Haltestellen **ohne eigenen Beitrag**: alle ihre Betreiber **und Linien** werden auch an anderen
+     Haltestellen gemessen (wie „nichts Eigenes“ auf der Seite „Haltestellen“). Spalte **„gemeinsam
+     weglassbar“** (✓): diese lassen sich zusammen weglassen, ohne dass etwas verloren geht – zwei Haltestellen
+     können sich sonst gegenseitig abdecken. Geprüft wird die längste Messdauer zuerst;
+  3. **unverzichtbare** Haltestellen (einziger Messpunkt für mindestens einen Betreiber);
+  4. **Neue Haltestelle:** die **50** Haltestellen aus dem Fahrplan, die die Messung am meisten verbessern (mit
+     Kreis-Auswahl; als CSV über das Symbol an der Tabelle). Reihenfolge **„gültige Daten“** (Standard): zuerst Betreiber/ITCS, die dort **erstmals
+     gemessen** würden, dann **dünne** Betreiber/ITCS (Schwelle oben auf der Seite), die einen weiteren
+     Messpunkt bekommen – jeweils rms-RBL zuerst –, dann Linien, die noch an keiner unserer Haltestellen gesehen
+     wurden. Umschalter **„neue Linien“**: nur nach neuen Linien. Zur Haltestelle zählen alle Steige im Umkreis
+     von 200 m (wie die Abfahrtstafel). Schrittweise: jede Zeile zählt nur, was die Zeilen darüber nicht schon
+     bringen; ein dünner Betreiber zählt, bis er mit den Abfahrten laut Fahrplan die Schwelle erreicht. Der Name kommt aus dem Fahrplan (gtfs.de) und weicht oft vom Vorschlag der RMV-Auskunft ab
+     (z. B. „F Hauptbahnhof Südseite“) – vor dem Anlegen in der Auskunft den genauen Namen nachsehen. Linien, die
+     die Auskunft nie zeigt (z. B. Fernbusse), unter „RMV-Gebiet“ → „Zuordnung“ auf „nicht zählen“ setzen;
+  5. **Tauschpaare:** je gemeinsam weglassbare Haltestelle der nächste Vorschlag aus 4 – gleiche Messzeit,
+     mehr Nutzen („gewinnt“: erstmals gemessen, stärkt dünne, neue Linien).
 - **Betreiber / ITCS:** Tabellen mit Haltestellen, Fahrten je Tag, Echtzeitquote, Stunden mit
   Fahrten, zuletzt gesehen; sortierbar per Klick auf die Spalte, Download als CSV über das Symbol oben rechts.
   Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.

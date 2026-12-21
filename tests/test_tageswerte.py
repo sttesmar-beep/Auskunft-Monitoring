@@ -53,7 +53,7 @@ def test_migration_to_schema_10(tmp_path: Path) -> None:
     old.commit()
     old.close()
     with db.opened(path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         cols = [r[1] for r in conn.execute("PRAGMA table_info(daily_stats)")]
         assert cols == ["day", "stop_id", "operator", "trips", "with_rt", "cancelled"]
 

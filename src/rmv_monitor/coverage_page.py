@@ -2,8 +2,9 @@
 
 Zahlen aus metrics.py (operator_coverage, coverage_by, stop_coverage, feed_coverage); diese Seite ordnet und
 zeigt nur. Reiter „RMV-Gebiet“: Abdeckungsquote gegen den Soll-Fahrplan (gtfs.py, `rmv-monitor fahrplan`).
-Reiter „Optimieren“: wo eine weitere Haltestelle hilft, welche Haltestellen nichts Eigenes beitragen und
-welche unverzichtbar sind. Alle Tabellen lassen sich (Streamlit) als CSV herunterladen.
+Reiter „Optimieren“: wo eine weitere Haltestelle hilft, welche Haltestellen nichts Eigenes beitragen (auch
+gemeinsam), welche unverzichtbar sind, welche neue Haltestelle die meisten nicht gesehenen Linien bringt
+(metrics.suggest_stops) und Tauschpaare daraus. Alle Tabellen lassen sich (Streamlit) als CSV herunterladen.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -23,7 +25,7 @@ OK = "ok"
 NEVER = "nie gemessen"
 ESSENTIAL = "unverzichtbar"
 REPLACEABLE = "ersetzbar"
-SHARED = "teilt Betreiber"
+SHARED = "eigene Linien"
 NO_TRIPS = "keine Fahrten"
 
 _QUOTE_COL = {"Echtzeitquote %": ui.quote_column("Echtzeitquote %")}
@@ -116,34 +118,57 @@ def itcs_rows(
 
 
 def stop_rows(
-    rows: list[metrics.StopCoverage], names: dict[str, str], durations: dict[str, float]
+    rows: list[metrics.StopCoverage],
+    names: dict[str, str],
+    durations: dict[str, float],
+    joint: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """Tabelle „Haltestellen“: unverzichtbare zuerst (meiste eigene Betreiber), dann ersetzbare."""
+    """Tabelle der Haltestellen: unverzichtbare zuerst (meiste eigene Betreiber), dann eigene Linien, dann
+    ersetzbare. Ersetzbar = kein eigener Betreiber und keine eigene Linie (wie „nichts Eigenes“ auf der Seite
+    „Haltestellen“); `joint`: davon gemeinsam weglassbar (metrics.spare_stops)."""
     out = []
     for r in rows:
         if not r.operators:
             rating = NO_TRIPS
         elif r.only_here:
             rating = ESSENTIAL
-        elif r.covered_by:
-            rating = REPLACEABLE
-        else:
+        elif r.lines_only_here:
             rating = SHARED
+        else:
+            rating = REPLACEABLE
         out.append(
             {
                 "Haltestelle": names.get(r.stop_id, r.stop_id),
                 "Bewertung": rating,
                 "Betreiber": len(r.operators),
                 "nur hier": len(r.only_here),
+                "Linien nur hier": r.lines_only_here,
                 "Fahrten/Tag": round(r.per_day, 1),
                 "Echtzeitquote %": _pct(r.quote),
                 "Ø Messdauer s": durations.get(r.stop_id),
                 "nur hier gemessen": _join(list(r.only_here)),
-                "ersetzbar durch": _join([names.get(s, s) for s in r.covered_by], 3),
+                "ersetzbar durch": _join([names.get(s, s) for s in r.covered_by], 3) or "mehrere zusammen",
+                "gemeinsam weglassbar": "✓" if r.stop_id in joint else "",
             }
         )
     order = {ESSENTIAL: 0, SHARED: 1, REPLACEABLE: 2, NO_TRIPS: 3}
-    return sorted(out, key=lambda d: (order[d["Bewertung"]], -d["nur hier"], d["Haltestelle"].casefold()))
+    return sorted(
+        out,
+        key=lambda d: (
+            order[d["Bewertung"]],
+            -d["nur hier"],
+            -d["Linien nur hier"],
+            *ui.name_key(d["Haltestelle"]),
+        ),
+    )
+
+
+def spare_order(
+    rows: list[metrics.StopCoverage], durations: dict[str, float], names: dict[str, str]
+) -> list[str]:
+    """Haltestellen ohne eigenen Beitrag, längste Messdauer zuerst (spart am meisten), dann nach Name."""
+    spare = [r.stop_id for r in rows if r.operators and not r.only_here and not r.lines_only_here]
+    return sorted(spare, key=lambda sid: (-(durations.get(sid) or 0.0), *ui.name_key(names.get(sid) or sid)))
 
 
 def summary(
@@ -211,16 +236,19 @@ def render(
         key=str.casefold,
     )
     op_tab = operator_rows(op_cov, view, names, cfg.tz, min_stops, min_per_day)
+    itcs_cov = metrics.coverage_by(states, days, cfg.tz, lambda s: view.systems.get(s.operator, ()))
     itcs_tab = itcs_rows(
-        metrics.coverage_by(states, days, cfg.tz, lambda s: view.systems.get(s.operator, ())),
+        itcs_cov,
         view,
         measured,
         min_stops,
         min_per_day,
     )
-    stop_tab = stop_rows(
-        metrics.stop_coverage(states, days, active), names, metrics.mean_durations(conn, since)
-    )
+    stop_cov = metrics.stop_coverage(states, days, active)
+    durations = metrics.mean_durations(conn, since)
+    joint = metrics.spare_stops(states, spare_order(stop_cov, durations, names))
+    stop_tab = stop_rows(stop_cov, names, durations, frozenset(joint))
+    feed = feed_data(conn, view, states, frozenset() if with_hidden else view.hidden, all_states)
 
     st.markdown(summary(op_tab, itcs_tab, stop_tab, len(unseen)))  # nur Zahlen
     if not view.has_itcs:
@@ -233,9 +261,28 @@ def render(
         ["RMV-Gebiet", "Optimieren", "Betreiber", "ITCS", f"Nie gemessen ({len(unseen)})"]
     )
     with t_area:
-        feed_section(conn, view, states, frozenset() if with_hidden else view.hidden, now, cfg.tz, all_states)
+        feed_section(conn, feed, now, cfg.tz)
     with t_opt:
         _optimize(op_tab, stop_tab, unseen, view)
+        _swap(
+            feed,
+            [names.get(sid) or sid for sid in joint],
+            durations,
+            joint,
+            [e.name for e in entries],
+            list(db.load_places(conn).values()),
+            None
+            if feed is None
+            else suggest_goals(
+                feed,
+                op_cov,
+                itcs_cov,
+                view,
+                frozenset() if with_hidden else view.hidden,
+                min_stops,
+                min_per_day,
+            ),
+        )
     with t_ops:
         ui.table(op_tab, _QUOTE_COL)
     with t_itcs:
@@ -300,24 +347,34 @@ def _optimize(
         st.success("Kein Betreiber dünn abgedeckt.")
 
     spare = [s for s in stop_tab if s["Bewertung"] == REPLACEABLE]
-    saved = sum(s["Ø Messdauer s"] or 0 for s in spare)
+    together = [s for s in spare if s["gemeinsam weglassbar"]]
+    saved = sum(s["Ø Messdauer s"] or 0 for s in together)
     st.markdown(
-        f"**2. Ohne eigenen Beitrag** – {len(spare)} Haltestellen, deren Betreiber alle auch an einer "
-        f"anderen erfasst werden (zusammen ca. {saved:.0f} s Messzeit je Runde)"
+        f"**2. Ohne eigenen Beitrag** – {len(spare)} Haltestellen, deren Betreiber und Linien alle auch an "
+        f"anderen erfasst werden; davon {len(together)} gemeinsam weglassbar (zusammen ca. {saved:.0f} s "
+        "Messzeit je Runde)"
     )
     if spare:
         ui.table(
             [
                 {
                     k: s[k]
-                    for k in ("Haltestelle", "Betreiber", "Fahrten/Tag", "Ø Messdauer s", "ersetzbar durch")
+                    for k in (
+                        "Haltestelle",
+                        "Betreiber",
+                        "Fahrten/Tag",
+                        "Ø Messdauer s",
+                        "ersetzbar durch",
+                        "gemeinsam weglassbar",
+                    )
                 }
                 for s in spare
             ],
         )
         st.caption(
-            "Kandidaten zum Einsparen – vorher prüfen, ob die Haltestelle aus anderen Gründen gebraucht wird "
-            "(eigener Alarm „Keine Echtzeit an Haltestelle“, wichtiger Knoten, andere Linien)."
+            "Jede einzeln ist ersetzbar. Zwei können sich aber gegenseitig abdecken – ohne ✓ ginge beim "
+            "gleichzeitigen Weglassen etwas verloren. Vorher prüfen, ob die Haltestelle aus anderen Gründen "
+            "gebraucht wird (eigener Alarm „Keine Echtzeit an Haltestelle“, wichtiger Knoten)."
         )
 
     essential = [s for s in stop_tab if s["Bewertung"] == ESSENTIAL]
@@ -327,8 +384,168 @@ def _optimize(
     )
     if essential:
         ui.table(
-            [{k: s[k] for k in ("Haltestelle", "nur hier", "nur hier gemessen")} for s in essential],
+            [
+                {k: s[k] for k in ("Haltestelle", "nur hier", "Linien nur hier", "nur hier gemessen")}
+                for s in essential
+            ],
         )
+
+
+ITCS_PREFIX = "ITCS "  # Ziele in Vorschlägen: Betreiber heißen wie in der Auskunft, ITCS mit Vorsatz
+
+
+def suggest_goals(
+    feed: FeedData,
+    op_cov: list[metrics.CoverageRow],
+    itcs_cov: list[metrics.CoverageRow],
+    view: operators.OperatorView,
+    excluded_ops: frozenset[str],
+    min_stops: int,
+    min_per_day: float,
+) -> metrics.SuggestGoals:
+    """Ziele für Vorschläge mit gültigen Daten: je Fahrplan-Linie ihr Betreiber der Auskunft
+    (wiedergefunden oder zugeordnet, ohne ausgeblendete) und dessen ITCS; Lücken = nie gemessen oder dünn
+    (gleiche Schwelle wie oben auf der Seite)."""
+    ops_by = {r.key: r for r in op_cov}
+    itcs_by = {r.key: r for r in itcs_cov}
+    targets: dict[tuple[str, str], tuple[str, ...]] = {}
+    gaps: dict[str, metrics.Gap] = {}
+
+    def add_gap(key: str, row: metrics.CoverageRow | None, rms: bool) -> None:
+        if key not in gaps and (row is None or row.thin(min_stops, min_per_day)):
+            gaps[key] = metrics.Gap(len(row.stops) if row else 0, row.per_day if row else 0.0, rms)
+
+    for ln in feed.cov.lines:
+        found = feed.line_ops.get((ln.agency, ln.line)) or ({ln.operator} if ln.operator else set())
+        ops = sorted((o for o in found if o not in excluded_ops), key=metrics.name_key)
+        keys: list[str] = []
+        for op in ops:
+            keys.append(op)
+            add_gap(op, ops_by.get(op), view.rms_class(op) is True)
+            for itcs in view.systems.get(op, ()):
+                keys.append(ITCS_PREFIX + itcs)
+                add_gap(ITCS_PREFIX + itcs, itcs_by.get(itcs), view.rms.get(itcs, False))
+        if keys:
+            targets[(ln.agency, ln.line)] = tuple(dict.fromkeys(keys))
+    return metrics.SuggestGoals(targets, gaps, min_stops, min_per_day)
+
+
+def suggestion_rows(sugg: list[metrics.StopSuggestion]) -> list[dict[str, Any]]:
+    """Vorschläge neuer Haltestellen (Reihenfolge wie berechnet: jeder bringt etwas dazu)."""
+    return [
+        {
+            "Nr.": i,
+            "Haltestelle (Fahrplan)": s.name,
+            "Kreis": gtfs.DISTRICTS.get(s.district, s.district),
+            "erstmals gemessen": _join(s.new_targets, 4) or "–",
+            "stärkt (dünn)": _join(s.thin_targets, 4) or "–",
+            "neue Linien": len(s.new_lines),
+            "Linien": _join([f"{line} ({agency})" for agency, line in s.new_lines], 6),
+            "Abfahrten/Tag dieser Linien": s.departures,
+        }
+        for i, s in enumerate(sugg, 1)
+    ]
+
+
+def gain_text(s: metrics.StopSuggestion) -> str:
+    """Was ein Vorschlag bringt, kurz: „2 erstmals, stärkt 1, +3 Linien“."""
+    parts = []
+    if s.new_targets:
+        parts.append(f"{len(s.new_targets)} erstmals")
+    if s.thin_targets:
+        parts.append(f"stärkt {len(s.thin_targets)}")
+    if s.new_lines:
+        parts.append(f"+{len(s.new_lines)} Linie{'' if len(s.new_lines) == 1 else 'n'}")
+    return ", ".join(parts) or "–"
+
+
+def swap_rows(
+    spare: list[str], sugg: list[metrics.StopSuggestion], durations: dict[str, float], ids: list[str]
+) -> list[dict[str, Any]]:
+    """Tauschpaare: gemeinsam weglassbare Haltestelle (längste Messdauer zuerst) gegen den nächsten Vorschlag.
+    `spare`: Namen, `ids`: zugehörige HAFAS-IDs (für die Messdauer)."""
+    return [
+        {
+            "weglassen": name,
+            "Ø Messdauer s": durations.get(sid),
+            "verliert": "0 Betreiber, 0 Linien",
+            "dafür neu": s.name,
+            "Kreis": gtfs.DISTRICTS.get(s.district, s.district),
+            "gewinnt": gain_text(s),
+        }
+        for name, sid, s in zip(spare, ids, sugg, strict=False)
+    ]
+
+
+ALL_DISTRICTS = "alle Kreise"
+BY_DATA = "gültige Daten"
+BY_LINES = "neue Linien"
+
+
+def _swap(
+    feed: FeedData | None,
+    spare: list[str],
+    durations: dict[str, float],
+    spare_ids: list[str],
+    known_names: list[str],
+    places: list[tuple[float, float]],
+    goals: metrics.SuggestGoals | None = None,
+) -> None:
+    st.markdown(
+        f"**4. Neue Haltestelle** – die {metrics.SUGGEST_LIMIT} Orte, an denen eine weitere Haltestelle die "
+        "Messung am meisten verbessert"
+    )
+    if feed is None or not feed.stored.stop_names:
+        st.info(
+            "Dafür den Fahrplan (neu) einlesen – die Namen der Fahrplan-Haltestellen fehlen noch:\n\n"
+            f"`{FEED_COMMAND}`"
+        )
+        return
+    choices = [ALL_DISTRICTS, *sorted(gtfs.DISTRICTS, key=lambda c: gtfs.DISTRICTS[c].casefold())]
+    c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+    pick = c1.selectbox(
+        "Kreis",
+        choices,
+        format_func=lambda c: c if c == ALL_DISTRICTS else gtfs.DISTRICTS[c],
+        key="cov_suggest_district",
+    )
+    by = c2.radio("Reihenfolge", [BY_DATA, BY_LINES], horizontal=True, key="cov_suggest_order")
+    unseen = {(ln.agency, ln.line): ln.departures for ln in feed.cov.lines if not ln.seen}
+    sugg = metrics.suggest_stops(
+        feed.stored.stop_lines,
+        feed.stored.stop_names,
+        unseen,
+        known_names,
+        None if pick == ALL_DISTRICTS else pick,
+        skip_places=places,
+        goals=goals if by == BY_DATA else None,
+    )
+    if not sugg:
+        st.success("Keine Fahrplan-Haltestelle mit nicht gesehenen Linien gefunden.")
+        return
+    ui.table(suggestion_rows(sugg))
+    st.caption(
+        "Reihenfolge „gültige Daten“: zuerst Betreiber/ITCS, die hier erstmals gemessen würden, dann "
+        "dünne (Schwelle oben auf der Seite), die einen Messpunkt dazubekommen – jeweils rms-RBL zuerst –, "
+        "dann neue Linien. Schrittweise: jede Zeile zählt nur, was die Zeilen darüber nicht schon bringen "
+        "(ein dünner Betreiber zählt, bis er mit den Abfahrten laut Fahrplan die Schwelle erreicht). "
+        "Abfahrten = der neuen Linien im ganzen Gebiet. Der Name stammt aus dem Fahrplan und muss nicht "
+        "genau dem Vorschlag der RMV-Auskunft entsprechen – vor dem Anlegen dort nachsehen. Ausgeblendete "
+        "Betreiber und „nicht zählen“ sind nicht dabei."
+    )
+    st.markdown(
+        f"**5. Tauschpaare** – gemeinsam weglassbare Haltestelle gegen den nächsten Vorschlag "
+        f"({min(len(spare), len(sugg))})"
+    )
+    if spare:
+        ui.table(swap_rows(spare, sugg, durations, spare_ids))
+        st.caption(
+            "Gleiche Messzeit, mehr Nutzen: links geht nichts verloren (gemeinsam weglassbar), rechts kommt "
+            "dazu, was Vorschlag 4 bringt. Vorschlag in der RMV-Auskunft prüfen, dann auf der Seite "
+            "„Haltestellen“ → Verwalten anlegen und die alte löschen."
+        )
+    else:
+        st.caption("Keine Haltestelle ist ohne Verlust weglassbar – neue Haltestellen nur zusätzlich.")
 
 
 AUTO = "(automatisch)"
@@ -425,25 +642,33 @@ def line_rows(cov: metrics.FeedCoverage) -> list[dict[str, Any]]:
     ]
 
 
-def feed_section(
+FEED_COMMAND = "cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor fahrplan"
+
+
+@dataclass(frozen=True)
+class FeedData:
+    """Fahrplan und Abgleich mit den Messungen – einmal je Seitenaufruf berechnet (Reiter RMV-Gebiet und
+    Optimieren nutzen dasselbe)."""
+
+    stored: gtfs.Stored
+    manual: dict[str, str]
+    known: set[str]
+    line_ops: dict[tuple[str, str], frozenset[str]]
+    cov: metrics.FeedCoverage
+
+
+def feed_data(
     conn: sqlite3.Connection,
     view: operators.OperatorView,
     states: list[metrics.TripState],
     excluded_ops: frozenset[str],
-    now: datetime,
-    tz: Any,
     all_states: list[metrics.TripState] | None = None,
-) -> None:
+) -> FeedData | None:
     """`states`: angezeigte Fahrten; `all_states`: auch die ausgeblendeter Betreiber (für den Linienabgleich,
-    damit deren Linien aus der Grundgesamtheit fallen)."""
+    damit deren Linien aus der Grundgesamtheit fallen). None, wenn noch kein Fahrplan eingelesen ist."""
     stored = gtfs.load(conn)
     if stored is None:
-        st.info(
-            "Noch kein Fahrplan eingelesen. Auf dem Server einmal (danach monatlich) ausführen – siehe "
-            "Hilfe bzw. docs/betrieb.md, Abschnitt „Fahrplan für die Abdeckungsquote“:\n\n"
-            "`cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor fahrplan`"
-        )
-        return
+        return None
     manual = gtfs.mapping(conn)
     agencies = sorted({v.agency for v in stored.rows}, key=lambda a: (a.casefold(), a))
     known = {s.operator for s in states if s.operator} | set(view.systems) | set(view.hidden)
@@ -452,6 +677,18 @@ def feed_section(
     )
     matches = metrics.match_agencies(agencies, known, manual, gtfs.IGNORE, line_ops)
     cov = metrics.feed_coverage(stored.rows, matches, states, excluded_ops, gtfs.DISTRICTS, line_ops)
+    return FeedData(stored, manual, known, line_ops, cov)
+
+
+def feed_section(conn: sqlite3.Connection, feed: FeedData | None, now: datetime, tz: Any) -> None:
+    if feed is None:
+        st.info(
+            "Noch kein Fahrplan eingelesen. Auf dem Server einmal (danach monatlich) ausführen – siehe "
+            "Hilfe bzw. docs/betrieb.md, Abschnitt „Fahrplan für die Abdeckungsquote“:\n\n"
+            f"`{FEED_COMMAND}`"
+        )
+        return
+    stored, manual, known, line_ops, cov = feed.stored, feed.manual, feed.known, feed.line_ops, feed.cov
     t = cov.total
 
     c1, c2, c3 = st.columns(3)
@@ -470,8 +707,7 @@ def feed_section(
     if not stored.stop_lines:
         st.warning(
             "Fahrplan vor dem Update eingelesen: Linien werden nur über die Zuordnung erkannt. Einmal neu "
-            "einlesen: `cd /opt/rmv-monitor && sudo docker compose run --rm collector nice -n 19 rmv-monitor "
-            "fahrplan`"
+            f"einlesen: `{FEED_COMMAND}`"
         )
 
     t_dist, t_ag, t_lines, t_map = st.tabs(["Landkreise", "Fahrplan-Betreiber", "Linien", "Zuordnung"])

@@ -106,12 +106,12 @@ def test_load_before_schema_9_is_empty() -> None:
 def test_feed_keeps_lines_per_stop(tmp_path: Path) -> None:
     _rows, info = gtfs.read_feed(make_feed(tmp_path / "k.zip", short=True), TODAY)
     assert info.stop_lines == (
-        gtfs.StopLine(GI_LON, GI_LAT, AG_NONE, "X 99"),
-        gtfs.StopLine(GI_LON, GI_LAT, AG_SWM, "50"),
-        gtfs.StopLine(GI_LON, GI_LAT, AG_OEL, "Ölmühlen-Express"),
-        gtfs.StopLine(FRA_LON, FRA_LAT, AG_FERN, "ICE 11"),
-        gtfs.StopLine(FRA_LON, FRA_LAT, AG_SWM, "50"),
-        gtfs.StopLine(FRA_LON, FRA_LAT, AG_OEL, "Ölmühlen-Express"),  # T5; T3 ohne Einstieg zählt nicht
+        gtfs.StopLine(GI_LON, GI_LAT, AG_NONE, "X 99", 1),  # T8
+        gtfs.StopLine(GI_LON, GI_LAT, AG_SWM, "50", 1),  # T1; T2 endet in GI (Ankunft)
+        gtfs.StopLine(GI_LON, GI_LAT, AG_OEL, "Ölmühlen-Express", 1),  # T3
+        gtfs.StopLine(FRA_LON, FRA_LAT, AG_FERN, "ICE 11", 1),  # T7
+        gtfs.StopLine(FRA_LON, FRA_LAT, AG_SWM, "50", 2),  # T1, T2 (Abfahrten am Stichtag je Lage)
+        gtfs.StopLine(FRA_LON, FRA_LAT, AG_OEL, "Ölmühlen-Express", 1),  # T5; T3 ohne Einstieg zählt nicht
     )
     _rows, info = gtfs.read_feed(make_feed(tmp_path / "d.zip"), TODAY)
     assert info.stop_lines == ()  # DHID ohne Koordinaten: nichts zum Wiederfinden

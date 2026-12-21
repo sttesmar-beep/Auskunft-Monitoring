@@ -11,11 +11,13 @@ Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten.
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 import re
 import sqlite3
-from collections import defaultdict
+import unicodedata
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -674,6 +676,12 @@ _LEGAL_FORMS = frozenset(
 _LINE_PREFIX = re.compile(r"^(?:bus|str|tram|alt|ast|ruf)\s*(?=\S)", re.IGNORECASE)
 
 
+def name_key(name: str) -> tuple[str, str]:
+    """Sortierschlüssel für Namen wie im Telefonbuch: Ä bei A, ß wie ss, Groß/klein egal; eindeutig."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    return plain.casefold(), name
+
+
 def norm_operator(name: str) -> str:
     """Betreibername zum Vergleichen: ohne Rechtsform, Satzzeichen, Groß-/Kleinschreibung."""
     text = re.sub(r"\be\.\s?k\.?", " ", name.casefold()).replace("&", " und ").replace("+", " ")
@@ -888,6 +896,212 @@ def feed_coverage(
         lines=lines,
         excluded=excluded,
     )
+
+
+# --- Haltestellen tauschen: was lässt sich weglassen, was bringt eine neue Haltestelle ---
+
+
+def spare_stops(states: Iterable[TripState], order: Iterable[str]) -> list[str]:
+    """Haltestellen, die man **gemeinsam** weglassen kann, ohne einen Betreiber oder eine Linie zu verlieren.
+    Geprüft in der Reihenfolge `order` (z. B. längste Messdauer zuerst); jede weggelassene zählt für die
+    folgenden nicht mehr mit. Einzeln „nichts Eigenes“ reicht nicht: zwei Haltestellen können sich
+    gegenseitig abdecken."""
+    have: dict[str, set[tuple[str, str]]] = defaultdict(set)  # Haltestelle -> Betreiber und Linien
+    for s in states:
+        have[s.stop_id] |= {("", s.operator), (s.operator, norm_line(s.line))}
+    count: Counter[tuple[str, str]] = Counter(k for keys in have.values() for k in keys)
+    out = []
+    for sid in order:
+        keys = have.get(sid)
+        if not keys or any(count[k] < 2 for k in keys):
+            continue
+        out.append(sid)
+        count.subtract(keys)
+    return out
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Betreiber oder ITCS, der noch nie oder nur dünn gemessen wird (Ziel für eine neue Haltestelle)."""
+
+    stops: int  # abgefragte Haltestellen, an denen er vorkam (0 = nie gemessen)
+    per_day: float  # gemessene Fahrten je Tag
+    rms: bool  # rms-RBL (im Haus): zuerst
+
+
+@dataclass(frozen=True)
+class SuggestGoals:
+    """Was eine neue Haltestelle für gültige Daten bringen soll (Seite „Abdeckung“, Abschnitt 4)."""
+
+    targets: dict[tuple[str, str], tuple[str, ...]]  # (Fahrplan-Betreiber, Linie) -> Betreiber/ITCS
+    gaps: dict[str, Gap]  # nur Ziele, die nie oder dünn gemessen werden
+    min_stops: int = THIN_MIN_STOPS
+    min_per_day: float = THIN_MIN_TRIPS_PER_DAY
+
+
+@dataclass(frozen=True)
+class StopSuggestion:
+    """Fahrplan-Haltestelle: was sie gegenüber den Messungen (und den Vorschlägen davor) dazubringt."""
+
+    name: str
+    district: str
+    new_lines: tuple[tuple[str, str], ...]  # (Fahrplan-Betreiber, Linie), noch von keinem Vorschlag davor
+    departures: int  # Abfahrten/Tag dieser Linien im ganzen Gebiet (Gewicht, nicht nur an dieser Haltestelle)
+    new_targets: tuple[str, ...] = ()  # Betreiber/ITCS, die hier erstmals gemessen würden (rms-RBL zuerst)
+    thin_targets: tuple[str, ...] = ()  # dünne Betreiber/ITCS, die hier einen Messpunkt dazubekommen
+
+
+SUGGEST_LIMIT = 50  # Top 50: als CSV herunterladbar (Symbol an der Tabelle)
+SUGGEST_RADIUS_M = 200.0  # Steige im Umkreis gehören zur selben Abfahrtstafel
+_NAME_JUNK = (
+    re.compile(r"^[NV](?=[A-ZÄÖÜ][a-zäöüß])"),  # „NGießen“, „VLich“: Richtungskennung vorn (gtfs.de)
+    re.compile(r"\s+[NV]xxx$"),  # „… Nxxx“: Platzhalter (nicht „… Nsteinbach“: wie „Nord“ nicht erkennbar)
+    re.compile(r"\s*\(null\)"),
+)
+
+
+def clean_stop_name(name: str) -> str:
+    """Name einer Fahrplan-Haltestelle ohne Platzhalter und Richtungskennung aus gtfs.de."""
+    for pattern in _NAME_JUNK:
+        name = pattern.sub("", name)
+    return " ".join(name.split())
+
+
+def suggest_stops(
+    stop_lines: Iterable[Any],
+    stop_names: Iterable[Any],
+    unseen: dict[tuple[str, str], int],
+    skip_names: Iterable[str] = (),
+    district: str | None = None,
+    limit: int = SUGGEST_LIMIT,
+    radius_m: float = SUGGEST_RADIUS_M,
+    skip_places: Iterable[tuple[float, float]] = (),
+    goals: SuggestGoals | None = None,
+) -> list[StopSuggestion]:
+    """Neue Haltestellen, die die Messung am meisten verbessern. Eine Haltestelle = alle Steige mit demselben
+    (bereinigten) Namen im Kreis; dazu zählen die Linien aller Steige im Umkreis `radius_m` um ihre Mitte (wie
+    die Abfahrtstafel der Auskunft). Schrittweise: jeder Vorschlag zählt nur, was die Vorschläge davor nicht
+    schon bringen.
+
+    Rang ohne `goals`: neue Linien, dann deren Abfahrten. Mit `goals` (gültige Daten) zuerst: Betreiber/ITCS,
+    die hier erstmals gemessen würden (rms-RBL zuerst), dann dünne, die einen Messpunkt dazubekommen (rms-RBL
+    zuerst; dünn = weniger als `min_stops` Haltestellen oder weniger als `min_per_day` Fahrten – nach jedem
+    Vorschlag mit dessen Abfahrten laut Fahrplan fortgeschrieben), dann neue Linien und Abfahrten.
+
+    `unseen`: (Fahrplan-Betreiber, Linie) -> Abfahrten/Tag (aus feed_coverage, nur gezählte Linien);
+    `stop_names`: gtfs.StopName; `stop_lines`: gtfs.StopLine (mit Abfahrten je Lage); schon abgefragt:
+    `skip_names` (Namen, ohne Satzzeichen verglichen) und `skip_places` (gemessene Abfahrtsorte: nichts im
+    Umkreis vorschlagen)."""
+
+    def plain(name: str) -> str:
+        return re.sub(r"[\W_]+", "", name_key(clean_stop_name(name))[0])
+
+    targets = goals.targets if goals else {}
+    skip = {plain(n) for n in skip_names}
+    measured = list(skip_places)
+    lines_at: dict[tuple[float, float], Counter[tuple[str, str]]] = defaultdict(Counter)
+    for sl in stop_lines:
+        key = (sl.agency, sl.line)
+        if key in unseen or key in targets:
+            lines_at[(sl.lon, sl.lat)][key] += sl.departures
+    cell = radius_m / 110_000.0  # Raster in Grad; Nachbarn liegen in den 3×3 Zellen drumherum (Länge: 2×)
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)
+    for lon, lat in lines_at:
+        grid[(int(lon // (2 * cell)), int(lat // cell))].append((lon, lat))
+    groups: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
+    for n in stop_names:
+        name = clean_stop_name(n.name)
+        if name and plain(name) not in skip and (district is None or n.district == district):
+            groups[(name, n.district)].append((n.lon, n.lat))
+    candidates: dict[tuple[str, str], Counter[tuple[str, str]]] = {}  # Linie -> Abfahrten an diesem Ort
+    for key, coords in groups.items():
+        lon = sum(c[0] for c in coords) / len(coords)
+        lat = sum(c[1] for c in coords) / len(coords)
+        if any(_distance_m(lon, lat, *m) <= radius_m for m in measured):
+            continue
+        gx, gy = int(lon // (2 * cell)), int(lat // cell)
+        places = set(coords) & lines_at.keys()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                places |= {
+                    c for c in grid.get((gx + dx, gy + dy), ()) if _distance_m(lon, lat, *c) <= radius_m
+                }
+        found: Counter[tuple[str, str]] = Counter()
+        for c in places:
+            found.update(lines_at[c])
+        if found:
+            candidates[key] = found
+    gap_list = goals.gaps.items() if goals else ()
+    n_stops = {k: g.stops for k, g in gap_list}  # fortgeschrieben mit jedem Vorschlag
+    per_day = {k: g.per_day for k, g in gap_list}
+    rms = {k: g.rms for k, g in gap_list}
+    min_stops = goals.min_stops if goals else THIN_MIN_STOPS
+    min_per_day = goals.min_per_day if goals else THIN_MIN_TRIPS_PER_DAY
+
+    def thin(t: str) -> bool:
+        return n_stops[t] < min_stops or per_day[t] < min_per_day
+
+    def by_rms(ts: Iterable[str]) -> tuple[str, ...]:
+        return tuple(sorted(ts, key=lambda t: (not rms[t], *name_key(t))))
+
+    def gain(found: Counter[tuple[str, str]]) -> dict[str, int]:
+        """Ziel -> Abfahrten an diesem Ort, nur Ziele, die noch Lücken haben."""
+        out: Counter[str] = Counter()
+        for line, deps in found.items():
+            for t in targets.get(line, ()):
+                if t in n_stops and thin(t):
+                    out[t] += deps
+        return out
+
+    def score(key: tuple[str, str]) -> tuple[tuple[int, ...], set[tuple[str, str]], dict[str, int]]:
+        new = {k for k in candidates[key] if k in unseen} - taken
+        hit = gain(candidates[key])
+        fresh = [t for t in hit if n_stops[t] == 0]
+        weak = [t for t in hit if n_stops[t] > 0]
+        rank = (
+            sum(rms[t] for t in fresh),
+            len(fresh),
+            sum(rms[t] for t in weak),
+            len(weak),
+            len(new),
+            sum(unseen[k] for k in new),
+        )
+        return tuple(-x for x in rank), new, hit  # kleiner = besser (für heapq)
+
+    # Bester Ort je Schritt, Gleichstand: erster nach Name. Ein Rang kann durch frühere Vorschläge nur sinken
+    # (Linien genommen, Betreiber nicht mehr neu oder nicht mehr dünn) – darum reicht es, jeweils nur den
+    # bisher Besten neu zu bewerten (gleiches Ergebnis wie alle neu bewerten, viel schneller).
+    order = sorted(candidates, key=lambda k: (*name_key(k[0]), k[1]))
+    taken: set[tuple[str, str]] = set()
+    heap = [(score(key)[0], i) for i, key in enumerate(order)]
+    heapq.heapify(heap)
+    out: list[StopSuggestion] = []
+    while heap and len(out) < limit:
+        _old, i = heapq.heappop(heap)
+        rank, new, hit = score(order[i])
+        if not (new or hit):
+            continue  # bringt nichts mehr; jeder Ort nur einmal
+        if heap and (rank, i) > heap[0]:
+            heapq.heappush(heap, (rank, i))  # inzwischen schlechter als der nächste: später erneut prüfen
+            continue
+        name, dist = order[i]
+        lines = tuple(sorted(new, key=lambda k: (-unseen[k], k[1].casefold(), k)))
+
+        out.append(
+            StopSuggestion(
+                name,
+                dist,
+                lines,
+                sum(unseen[k] for k in new),
+                by_rms(t for t in hit if n_stops[t] == 0),
+                by_rms(t for t in hit if n_stops[t] > 0),
+            )
+        )
+        taken |= new
+        for t, deps in hit.items():
+            n_stops[t] += 1
+            per_day[t] += deps
+    return out
 
 
 # --- Tageswerte (Tabelle daily_stats): Verlauf und Trend auch nach dem Löschen alter Messdaten ---

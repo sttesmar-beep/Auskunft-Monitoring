@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -176,6 +176,18 @@ _MIGRATIONS: dict[int, str] = {
         with_rt   INTEGER NOT NULL,
         cancelled INTEGER NOT NULL,
         PRIMARY KEY (day, stop_id, operator)
+    );
+    """,
+    # 11: Namen der Fahrplan-Haltestellen (Lage wie in gtfs_stop_lines, mit `rmv-monitor fahrplan` ersetzt):
+    #     Vorschläge für neue Haltestellen (metrics.suggest_stops); dazu Abfahrten je Linie und Lage.
+    11: """
+    ALTER TABLE gtfs_stop_lines ADD COLUMN departures INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE gtfs_stop_names (
+        lon       REAL NOT NULL,
+        lat       REAL NOT NULL,
+        name      TEXT NOT NULL,
+        district  TEXT NOT NULL,
+        PRIMARY KEY (lon, lat)
     );
     """,
 }

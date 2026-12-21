@@ -79,12 +79,17 @@ def test_stop_coverage_essential_and_replaceable(cfg: Config, conn: sqlite3.Conn
     assert rows[EXTRA].operators == (OP_Z,) and rows[EXTRA].covered_by == (b,)
     assert rows["leer"].operators == () and rows["leer"].covered_by == () and rows["leer"].per_day == 0
     table = {r["Haltestelle"]: r["Bewertung"] for r in coverage_page.stop_rows(list(rows.values()), {}, {})}
-    assert table == {
+    assert table == {  # B: Betreiber X (auch A) und Z (auch EXTRA), Linien ebenso -> nichts Eigenes
         a: coverage_page.ESSENTIAL,
-        b: coverage_page.SHARED,
+        b: coverage_page.REPLACEABLE,
         EXTRA: coverage_page.REPLACEABLE,
         "leer": coverage_page.NO_TRIPS,
     }
+    # B und EXTRA decken sich gegenseitig ab: gemeinsam weglassbar ist nur eine von beiden
+    assert metrics.spare_stops(states, [EXTRA, b, a, "leer"]) == [EXTRA]
+    assert metrics.spare_stops(states, [b, EXTRA]) == [b]
+    joint = coverage_page.stop_rows(list(rows.values()), {}, {}, frozenset({EXTRA}))
+    assert {r["Haltestelle"]: r["gemeinsam weglassbar"] for r in joint}[EXTRA] == "✓"
 
 
 def test_itcs_counts_operator_in_each_system(cfg: Config, conn: sqlite3.Connection) -> None:
@@ -141,3 +146,25 @@ def test_page_without_data_and_mapping() -> None:
     assert not at.exception, at.exception
     assert any("Ohne ITCS-Zuordnung" in i.value for i in at.info)
     assert any("Kein Betreiber dünn" in s.value for s in at.success)
+
+
+def test_spare_order_longest_first(cfg: Config, conn: sqlite3.Connection) -> None:
+    now = datetime.now(TZ)
+    a, b = _data(cfg, conn, now)
+    states = metrics.trip_states(conn, *metrics.window(now, 7), cfg.metrics.horizon_min)
+    rows = metrics.stop_coverage(states, 7, [a, b])
+    names = {b: "Zeil", EXTRA: "Ärztehaus"}
+    assert coverage_page.spare_order(rows, {}, names) == [EXTRA, b]  # gleich lang: nach Name (Ä wie A)
+    assert coverage_page.spare_order(rows, {b: 9.5, EXTRA: 3.0}, names) == [b, EXTRA]  # a hat Eigenes
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_page_marks_joint_spare(cfg: Config, conn: sqlite3.Connection) -> None:
+    from tests.test_dashboard import _app
+
+    _data(cfg, conn, datetime.now(TZ))
+    conn.commit()
+    at = _app("abdeckung")
+    assert not at.exception, at.exception
+    spare = next(f.value for f in at.dataframe if "gemeinsam weglassbar" in f.value.columns)
+    assert len(spare) == 2 and list(spare["gemeinsam weglassbar"]).count("✓") == 1

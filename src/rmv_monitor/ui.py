@@ -4,20 +4,18 @@ Zahlen in Tabellen zeigt der Browser im Format seiner Sprache („localized“: 
 89,5). Spalten mit Kennungen (HAFAS-ID usw.) bleiben unformatiert, sonst stünde dort 936.433.
 """
 
-import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 import streamlit as st
 
+from rmv_monitor import metrics
+
 QUOTE_COLOR = "#338ced"
 _ID_HINTS = ("id", "nr", "nummer", "kennung")
 
 
-def name_key(name: str) -> tuple[str, str]:
-    """Sortierschlüssel für Namen wie im Telefonbuch: Ä bei A, ß wie ss, Groß/klein egal; eindeutig."""
-    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
-    return plain.casefold(), name
+name_key = metrics.name_key  # Sortierung von Namen: eine Regel, in metrics.py
 
 
 def _is_number(v: object) -> bool:
