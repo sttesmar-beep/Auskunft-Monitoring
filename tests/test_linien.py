@@ -230,7 +230,7 @@ def test_migration_from_schema_8(tmp_path: Path) -> None:
     old.close()
     with db.opened(path) as conn:
         assert db.has_table(conn, "places") and db.has_table(conn, "gtfs_stop_lines")
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION >= 9
 
 
 # --- ausgeblendete Betreiber (Fehler aus der Prüfung am 21.12.2026) ---

@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -163,6 +163,19 @@ _MIGRATIONS: dict[int, str] = {
         agency  TEXT NOT NULL,
         line    TEXT NOT NULL,
         PRIMARY KEY (lon, lat, agency, line)
+    );
+    """,
+    # Tageswerte (metrics.summarize_day): bleiben, wenn alte Messdaten gelöscht werden (Verlauf, Trend).
+    # Alle Betreiber, auch ausgeblendete – gefiltert wird beim Lesen.
+    10: """
+    CREATE TABLE daily_stats (
+        day       TEXT NOT NULL,
+        stop_id   TEXT NOT NULL,
+        operator  TEXT NOT NULL,
+        trips     INTEGER NOT NULL,
+        with_rt   INTEGER NOT NULL,
+        cancelled INTEGER NOT NULL,
+        PRIMARY KEY (day, stop_id, operator)
     );
     """,
 }

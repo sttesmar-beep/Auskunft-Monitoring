@@ -18,7 +18,7 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -888,3 +888,110 @@ def feed_coverage(
         lines=lines,
         excluded=excluded,
     )
+
+
+# --- Tageswerte (Tabelle daily_stats): Verlauf und Trend auch nach dem Löschen alter Messdaten ---
+# Ein Tag = Messungen von 0 bis 24 Uhr Ortszeit (wie der Zeitraum-Filter), Summe der Tage = Zeitraum.
+
+
+def day_window(day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, time.min, tz)
+    return start, datetime.combine(day + timedelta(days=1), time.min, tz)
+
+
+def summarize_day(conn: sqlite3.Connection, day: date, tz: ZoneInfo, horizon_min: int) -> int:
+    """Tageswerte je Haltestelle und Betreiber (alle Betreiber) neu schreiben; liefert die Zahl der Zeilen
+    (ein Tag ohne Fahrten bekommt eine leere Merkzeile, die beim Lesen übersprungen wird)."""
+    groups: dict[tuple[str, str], list[TripState]] = defaultdict(list)
+    for s in trip_states(conn, *day_window(day, tz), horizon_min, OpFilter()):
+        groups[(s.stop_id, s.operator)].append(s)
+    rows = []
+    for (stop_id, operator), items in sorted(groups.items()):
+        q = summarize("", items)
+        rows.append((day.isoformat(), stop_id, operator, q.trips, q.with_rt, q.cancelled))
+    if not rows:  # Tag ohne Fahrten merken, sonst würde er jede Nacht neu gerechnet
+        rows.append((day.isoformat(), "", "", 0, 0, 0))
+    with conn:
+        conn.execute("DELETE FROM daily_stats WHERE day = ?", (day.isoformat(),))
+        conn.executemany("INSERT INTO daily_stats VALUES (?, ?, ?, ?, ?, ?)", rows)
+    return len(rows)
+
+
+def days_to_summarize(conn: sqlite3.Connection, today: date, tz: ZoneInfo) -> list[date]:
+    """Abgeschlossene Tage mit Messungen, für die noch keine Tageswerte gespeichert sind (aufsteigend)."""
+    first = conn.execute("SELECT MIN(run_ts) FROM runs").fetchone()[0]
+    if first is None:
+        return []
+    done = {r[0] for r in conn.execute("SELECT DISTINCT day FROM daily_stats")}
+    day = from_db_ts(first).astimezone(tz).date()
+    out = []
+    while day < today:
+        if day.isoformat() not in done:
+            out.append(day)
+        day += timedelta(days=1)
+    return out
+
+
+def daily_quotes(
+    conn: sqlite3.Connection,
+    first: date,
+    last: date,
+    ops: OpFilter | None = None,
+    stop_ids: Iterable[str] | None = None,
+) -> list[tuple[date, QuoteRow]]:
+    """Quote je Tag aus den Tageswerten (nur Tage mit Werten), gefiltert wie die Ansicht."""
+    ops = default_filter(conn) if ops is None else ops
+    wanted = None if stop_ids is None else set(stop_ids)
+    acc: dict[str, list[int]] = {}
+    for r in conn.execute(
+        "SELECT day, stop_id, operator, trips, with_rt, cancelled FROM daily_stats "
+        "WHERE day >= ? AND day <= ? ORDER BY day, stop_id, operator",
+        (first.isoformat(), last.isoformat()),
+    ):
+        if (
+            not r["trips"]
+            or not ops.keep(r["operator"])
+            or (wanted is not None and r["stop_id"] not in wanted)
+        ):
+            continue
+        cell = acc.setdefault(r["day"], [0, 0, 0])
+        cell[0] += r["trips"]
+        cell[1] += r["with_rt"]
+        cell[2] += r["cancelled"]
+    return [(date.fromisoformat(d), QuoteRow(d, *c)) for d, c in sorted(acc.items())]
+
+
+@dataclass(frozen=True)
+class Trend:
+    """Vergleich mit dem gleich langen Zeitraum davor (Prozentpunkte)."""
+
+    previous: QuoteRow
+    first: date
+    last: date
+    delta_pp: float  # aktuelle Quote − vorige Quote, in Prozentpunkten
+
+
+MIN_TREND_TRIPS = 50  # darunter kein Vergleich (Zufall)
+
+
+def trend(
+    current: QuoteRow,
+    conn: sqlite3.Connection,
+    start: date,
+    end: date,
+    ops: OpFilter | None = None,
+    stop_ids: Iterable[str] | None = None,
+) -> Trend | None:
+    """Quote des Zeitraums [start, end] gegen die gleich vielen Tage davor (aus den Tageswerten)."""
+    n = (end - start).days + 1
+    first, last = start - timedelta(days=n), start - timedelta(days=1)
+    rows = daily_quotes(conn, first, last, ops, stop_ids)
+    prev = QuoteRow(
+        "vorher",
+        sum(q.trips for _d, q in rows),
+        sum(q.with_rt for _d, q in rows),
+        sum(q.cancelled for _d, q in rows),
+    )
+    if current.quote is None or prev.quote is None or prev.eligible < MIN_TREND_TRIPS:
+        return None
+    return Trend(prev, first, last, round((current.quote - prev.quote) * 100, 1))

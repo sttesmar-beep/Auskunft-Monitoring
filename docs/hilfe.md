@@ -107,7 +107,11 @@ Links (nur wenn eine ITCS-Zuordnung gepflegt ist) der Filter **ITCS-Systeme: all
 Zuordnung (im Haus und extern) oder ohne Zuordnung erscheinen nur unter „alle“. Sind Betreiber ausgeblendet, steht
 darunter **„Ausgeblendete Betreiber zeigen (N)“**.
 
-Rechts die Kennzahlen für den gewählten Zeitraum (2×2, bei wenig Platz untereinander) und die Kachel **Messrunde**: wie lange eine Runde über alle
+Rechts die Kennzahlen für den gewählten Zeitraum (2×2, bei wenig Platz untereinander). Unter der Echtzeitquote
+steht der **Trend** gegenüber den gleich vielen Tagen davor (Zeitraum 1 Tag → Vortag, 7 Tage → die 7 Tage davor):
+▲ besser, ▼ schlechter, → weniger als 0,5 Prozentpunkte Unterschied; Maus darauf zeigt die Quote vorher. Er fehlt,
+solange es für den Vergleichszeitraum keine Tageswerte gibt (sie entstehen nachts, siehe „Verlauf“) oder dort
+weniger als 50 Fahrten lagen. Daneben die Kachel **Messrunde**: wie lange eine Runde über alle
 Haltestellen dauert (letzte Messdauer je Haltestelle + Pausen, dieselbe Schätzung wie der Alarm „Messrunde zu
 lang“), im Verhältnis zum Takt. ✓ grün unter 60 %, ⚠ gelb bis zur Grenze (Einstellung „Messrunde zu lang“,
 Standard 80 %; ist der Alarm aus, gilt 100 %), ⛔ rot darüber. „Platz für ca. N weitere Haltestellen“ rechnet mit
@@ -123,6 +127,9 @@ Zahlen als Liste.
 Links: Zeitraum, Haltestellen „Alle“ oder „Auswahl“ (dann Einzelauswahl). Die Tabellen Betreiber/Linien/
 Abfahrtsorte zeigen nur Zeilen ab einer Mindestzahl Fahrten (Standard 20, Feld darüber; die Zahl ausgeblendeter
 Zeilen steht dabei) und sind nach Fahrten ohne Echtzeit sortiert, meiste zuerst.
+„Verlauf“ zeigt die Echtzeitquote je Tag (bis zu einem Jahr, mit den Filtern links, ohne heute) als Linie und
+Tabelle. Grundlage sind die **Tageswerte**, die der Collector jede Nacht ab 3 Uhr speichert; sie bleiben erhalten,
+wenn alte Messdaten gelöscht werden. Ein ausgeblendeter Betreiber fehlt auch im Verlauf, rückwirkend.
 „Messungen 24 h“ zeigt, ob der Abruf funktioniert (Quelle `net` = HAFAS-Daten, `dom` = Textauswertung).
 
 ## Haltestellen

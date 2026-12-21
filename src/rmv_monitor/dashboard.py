@@ -395,22 +395,46 @@ _KPI_CSS = (
     "gap:10px 18px;margin:4px 0}"
     ".kpi div{min-width:0}.kpi span{display:block;font-size:.85rem;opacity:.75}"
     ".kpi b{display:block;font-size:2.1rem;font-weight:400;line-height:1.2;white-space:nowrap}"
+    ".trend{display:block;font-size:.85rem;white-space:nowrap}.trend-up{color:#1f9d48}"
+    ".trend-down{color:#dc3c3d}.trend-flat{opacity:.75}"
     "</style>"
 )
+TREND_FLAT_PP = 0.5  # kleinere Änderungen gelten als gleich (→)
 
 
-def kpi_mobile(total: metrics.QuoteRow, alarms: int, start: date, end: date) -> str:
+def trend_text(tr: metrics.Trend | None) -> str:
+    """„▲ +1,2 Pkt. ggü. 08.12.–14.12.“ als HTML (nur Zahlen und Datum); ohne Vergleich leer.
+    Pfeil und Vorzeichen tragen die Aussage, die Farbe hilft nur zusätzlich."""
+    if tr is None:
+        return ""
+    if abs(tr.delta_pp) < TREND_FLAT_PP:
+        arrow, cls = "→", "flat"
+    elif tr.delta_pp > 0:
+        arrow, cls = "▲", "up"
+    else:
+        arrow, cls = "▼", "down"
+    delta = f"{tr.delta_pp:+.1f}".replace(".", ",").replace("-", "−")
+    return (
+        f'<small class="trend trend-{cls}" title="vorher {_pct(tr.previous.quote)} bei '
+        f'{_int(tr.previous.eligible)} Fahrten">{arrow} {delta} Pkt. ggü. {tr.first:%d.%m.}–{tr.last:%d.%m.}'
+        "</small>"
+    )
+
+
+def kpi_mobile(
+    total: metrics.QuoteRow, alarms: int, start: date, end: date, tr: metrics.Trend | None = None
+) -> str:
     """Kennzahlen als eine Zeile ganz oben – nur auf dem Handy sichtbar (CSS in ui.page_head), damit die
     Quote ohne Scrollen zu sehen ist. Nur Zahlen und Datum, keine freien Texte."""
     period = f"{start:%d.%m.}" if start == end else f"{start:%d.%m.}–{end:%d.%m.}"
     alarm_text = "keine Alarme" if not alarms else f"{alarms} Alarm{'e' if alarms != 1 else ''}"
     return (
         f'<div class="kpi-mobile"><span>Echtzeitquote {period}</span><b>{_pct(total.quote)}</b>'
-        f"<span>{_int(total.eligible)} Fahrten · {alarm_text}</span></div>"
+        f"{trend_text(tr)}<span>{_int(total.eligible)} Fahrten · {alarm_text}</span></div>"
     )
 
 
-def kpi_tiles(total: metrics.QuoteRow) -> str:
+def kpi_tiles(total: metrics.QuoteRow, tr: metrics.Trend | None = None) -> str:
     """Kennzahlen des Zeitraums; bricht nach verfügbarer Breite um (2×2 oder untereinander)."""
     items = (
         ("Echtzeitquote", _pct(total.quote)),
@@ -418,10 +442,11 @@ def kpi_tiles(total: metrics.QuoteRow) -> str:
         ("ohne Echtzeit", _int(total.without_rt)),
         ("Ausfälle", _int(total.cancelled)),
     )
+    extra = {"Echtzeitquote": trend_text(tr)}
     return (
         _KPI_CSS
         + '<div class="kpi">'
-        + "".join(f"<div><span>{k}</span><b>{v}</b></div>" for k, v in items)
+        + "".join(f"<div><span>{k}</span><b>{v}</b>{extra.get(k, '')}</div>" for k, v in items)
         + "</div>"
     )
 
@@ -463,6 +488,68 @@ def cycle_card(load: metrics.CycleLoad | None) -> str:
         f"Ø {_num(load.avg_stop_s)} s je Haltestelle + {_num(load.pause_s)} s Pause · "
         f"{load.stops} Haltestellen{lanes} · Grenze {limit}&nbsp;% des Takts<br><b>{room}</b></div>"
     )
+
+
+HISTORY_DAYS = 365  # Verlauf je Tag (aus den Tageswerten, bleiben beim Löschen alter Messdaten)
+
+
+def history_rows(days: list[tuple[date, metrics.QuoteRow]]) -> list[dict[str, Any]]:
+    """Tabelle zum Verlauf, neuester Tag oben."""
+    return [
+        {
+            "Tag": f"{d:%d.%m.%Y}",
+            "Echtzeitquote %": None if q.quote is None else round(q.quote * 100, 1),
+            "Fahrten": q.eligible,
+            "ohne Echtzeit": q.without_rt,
+            "Ausfälle": q.cancelled,
+        }
+        for d, q in reversed(days)
+    ]
+
+
+def _history(days: list[tuple[date, metrics.QuoteRow]]) -> None:
+    if not days:
+        st.info(
+            "Noch keine Tageswerte – der Collector schreibt sie jede Nacht ab 3 Uhr "
+            "(beim ersten Mal für alle vorhandenen Tage)."
+        )
+        return
+    data = [
+        {
+            "Tag": f"{d.isoformat()}T00:00:00",
+            "Quote": round(q.quote * 100, 2),
+            "Datum": f"{d:%d.%m.%Y}",
+            "Quote %": _pct(q.quote),
+            "Fahrten": _int(q.eligible),
+        }
+        for d, q in days
+        if q.quote is not None
+    ]
+    chart = (
+        alt.Chart(alt.Data(values=data))  # type: ignore[no-untyped-call]
+        .mark_line(point=alt.OverlayMarkDef(size=40), strokeWidth=2, color=ui.QUOTE_COLOR)
+        .encode(
+            x=alt.X(
+                "Tag:T",
+                title=None,
+                axis=alt.Axis(format="%d.%m.", tickCount={"interval": "day", "step": 1}, labelOverlap=True),
+            ),
+            y=alt.Y(
+                "Quote:Q",
+                title="Echtzeitquote %",
+                scale=alt.Scale(zero=False),
+                axis=alt.Axis(labelExpr="replace(format(datum.value, '.1f'), '.', ',')"),
+            ),
+            tooltip=[alt.Tooltip("Datum:N", title="Tag"), "Quote %:N", "Fahrten:N"],
+        )
+        .properties(height=260)
+    )
+    st.altair_chart(chart, use_container_width=True)
+    st.caption(
+        "Echtzeitquote je Tag (Messungen 0–24 Uhr), mit den Filtern links; ohne den heutigen Tag. "
+        "Die Tageswerte bleiben erhalten, wenn alte Messdaten gelöscht werden."
+    )
+    ui.table(history_rows(days), {"Echtzeitquote %": ui.quote_column("Echtzeitquote %")})
 
 
 HEAT_MIN_TRIPS = 3  # Zellen mit weniger Fahrten: keine Farbe (Quote nicht aussagekräftig)
@@ -1068,9 +1155,11 @@ def overview(
             for s in metrics.trip_states(conn, *metrics.window(now, heat_days), h, ops)
             if s.stop_id in wanted
         ]
+        total = metrics.overall(states)
+        tr = metrics.trend(total, conn, start_d, end_d, ops, wanted)
+        history = metrics.daily_quotes(conn, today - timedelta(days=HISTORY_DAYS), today, ops, wanted)
 
-    total = metrics.overall(states)
-    st.markdown(kpi_mobile(total, len(active), start_d, end_d), unsafe_allow_html=True)  # nur Zahlen
+    st.markdown(kpi_mobile(total, len(active), start_d, end_d, tr), unsafe_allow_html=True)  # nur Zahlen
     st.markdown(alarm_banner(active, now, tz), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
     alarm_actions(path, active, now, tz)
     if stuck:
@@ -1083,7 +1172,7 @@ def overview(
         _stop_wabe(lights, active)
     with right:
         st.subheader(f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}")
-        st.markdown(kpi_tiles(total), unsafe_allow_html=True)  # nur Zahlen, keine freien Texte
+        st.markdown(kpi_tiles(total, tr), unsafe_allow_html=True)  # nur Zahlen, keine freien Texte
         st.markdown(cycle_card(load), unsafe_allow_html=True)
         if last:
             st.caption(f"Letzte Messung: {last.astimezone(tz):%d.%m.%Y %H:%M}")
@@ -1120,9 +1209,11 @@ def overview(
         key="min_trips",
     )
     quote_col = {"Echtzeitquote %": ui.quote_column("Echtzeitquote %")}
-    tab_op, tab_line, tab_stop, tab_runs, tab_alerts = st.tabs(
-        ["Betreiber", "Linien", "Abfahrtsorte", "Messungen 24 h", "Alarme 7 Tage"]
+    tab_op, tab_line, tab_stop, tab_days, tab_runs, tab_alerts = st.tabs(
+        ["Betreiber", "Linien", "Abfahrtsorte", "Verlauf", "Messungen 24 h", "Alarme 7 Tage"]
     )
+    with tab_days:
+        _history(history)
     for tab, dim, title in (
         (tab_op, "operator", "Betreiber"),
         (tab_line, "line", "Linie"),

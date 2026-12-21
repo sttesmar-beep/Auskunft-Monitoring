@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from rmv_monitor import alerts, config, db, settings, teams
+from rmv_monitor import alerts, config, db, metrics, settings, teams
 from rmv_monitor import stops as stops_mod
 from rmv_monitor.collector import Collector
 from rmv_monitor.config import Config, Schedule, Stop
@@ -190,6 +190,20 @@ def purge_due(last: date | None, now: datetime) -> bool:
     return now.hour >= PURGE_HOUR and last != now.date()
 
 
+def summarize_days(cfg: config.Config, db_file: Path, now: datetime) -> int:
+    """Tageswerte für alle abgeschlossenen Tage ohne Werte schreiben (vor dem Löschen, damit der Verlauf
+    bleibt); liefert die Zahl der Tage. Beim ersten Lauf werden alle vorhandenen Tage nachgetragen."""
+    if not db_file.exists():
+        return 0
+    with db.opened(db_file) as conn:
+        days = metrics.days_to_summarize(conn, now.astimezone(cfg.tz).date(), cfg.tz)
+        for day in days:
+            metrics.summarize_day(conn, day, cfg.tz, cfg.metrics.horizon_min)
+    if days:
+        log.info("Tageswerte gespeichert: %d Tage (%s bis %s)", len(days), days[0], days[-1])
+    return len(days)
+
+
 def purge_old_data(schedule: Schedule, db_file: Path, now: datetime) -> tuple[int, int]:
     """Messungen und Abfahrten älter als `keep_days` löschen (0 = nie); liefert (Messungen, Abfahrten)."""
     if schedule.keep_days <= 0 or not db_file.exists():
@@ -206,6 +220,19 @@ def purge_old_data(schedule: Schedule, db_file: Path, now: datetime) -> tuple[in
             deps,
         )
     return runs, deps
+
+
+def nightly(cfg: config.Config, db_file: Path, now: datetime) -> None:
+    """Einmal je Nacht: erst Tageswerte speichern, dann alte Messdaten löschen (Fehler je Schritt
+    getrennt)."""
+    try:
+        summarize_days(cfg, db_file, now)
+    except Exception:
+        log.exception("Tageswerte nicht gespeichert")
+    try:
+        purge_old_data(cfg.schedule, db_file, now)
+    except Exception:
+        log.exception("Alte Messdaten nicht gelöscht")
 
 
 def run_forever(stop_event: threading.Event | None = None) -> None:
@@ -244,10 +271,7 @@ def run_forever(stop_event: threading.Event | None = None) -> None:
         now = datetime.now(cfg.tz)
         if purge_due(last_purge, now):
             last_purge = now.date()  # auch bei Fehler erst morgen wieder (kein Dauerversuch)
-            try:
-                purge_old_data(cfg.schedule, config.db_path(), now)
-            except Exception:
-                log.exception("Alte Messdaten nicht gelöscht")
+            nightly(cfg, config.db_path(), now)
         wait_s = (
             next_tick(datetime.now(cfg.tz), cfg.schedule.interval_min) - datetime.now(cfg.tz)
         ).total_seconds()

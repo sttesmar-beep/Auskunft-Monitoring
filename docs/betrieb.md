@@ -358,6 +358,12 @@ cd /opt/rmv-monitor && sudo docker compose run --rm collector rmv-monitor aufrae
 ```
 Im Protokoll des Collectors steht nachts „Alte Messdaten gelöscht (vor …): … Messungen, … Abfahrten“.
 
+Vorher speichert der Collector die **Tageswerte** (Tabelle `daily_stats`, Schema 10: je Tag, Haltestelle und
+Betreiber Fahrten, mit Echtzeit, Ausfälle; wenige KB am Tag). Daraus kommen „Verlauf“ und Trendpfeil im Dashboard;
+sie bleiben beim Löschen erhalten. Beim ersten Lauf nach dem Update werden alle vorhandenen Tage nachgetragen
+(Protokoll „Tageswerte gespeichert: N Tage (… bis …)“), danach jede Nacht der Vortag. Bis dahin zeigt das
+Dashboard „Noch keine Tageswerte“ und keinen Trendpfeil.
+
 ## Sicherung
 Sofort sichern:
 ```bash
