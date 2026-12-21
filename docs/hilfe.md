@@ -77,6 +77,11 @@ unplausibel), bekommt die Kachel einen **roten Rand** und „⚠ Alarm“. Maus 
 (z. B. Fehlertext); die Tabelle mit allen Details steht auf der Seite „Haltestellen“. Neue Haltestellen bekommen
 „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
 
+**Automatisch aktualisieren** (Seitenleiste, Standard alle 2 min, auch 1 oder 5 min oder aus): Übersicht,
+Betreiber und ITCS werden neu berechnet, ohne dass sich Filter oder Seite ändern; oben „Stand HH:MM“. Die
+Verwaltungsseiten aktualisieren sich nie selbst, damit Eingaben nicht verloren gehen. Für einen Bildschirm im Büro:
+Adresse mit `&monitor=1` (Seitenleiste eingeklappt, Aktualisierung immer an), siehe `docs/betrieb.md`.
+
 Über der Wabe die Zeile „Letzte 60 min: Daten aus N Haltestellen · M Betreiber · K ITCS-Systeme“.
 
 Eigene Seiten **„Betreiber“** (`…/rmv-monitor?seite=betreiber-wabe`) und **„ITCS“** (`…?seite=itcs`): Alarmblock

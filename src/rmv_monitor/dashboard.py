@@ -660,7 +660,42 @@ PAGES = {
 }
 GROUP_PAGES = {"betreiber-wabe": "Betreiber", "itcs": "ITCS"}  # Seite → Wabe je Betreiber/ITCS-System
 # Filter der Seitenleiste, die beim Wechsel zwischen Übersicht/Betreiber/ITCS erhalten bleiben
-SHARED_FILTERS = ("stop_scope", "stop_pick", "rms_filter", "show_hidden")
+SHARED_FILTERS = ("stop_scope", "stop_pick", "rms_filter", "show_hidden", "refresh")
+# Automatisch aktualisieren (nur Ansichtsseiten; auf Verwaltungsseiten gingen sonst Eingaben verloren)
+REFRESH_CHOICES = {"aus": 0, "1 min": 60, "2 min": 120, "5 min": 300}
+REFRESH_DEFAULT = "2 min"
+
+
+def monitor_mode() -> bool:
+    """Bürobildschirm: …?monitor=1 – Seitenleiste eingeklappt, Aktualisierung immer an."""
+    return st.query_params.get("monitor", "") in ("1", "ja", "true")
+
+
+def refresh_seconds(choice: str | None, monitor: bool) -> int:
+    """Abstand der automatischen Aktualisierung in s (0 = aus); im Monitor-Betrieb nie aus."""
+    default = REFRESH_CHOICES[REFRESH_DEFAULT]
+    seconds = REFRESH_CHOICES.get(choice or REFRESH_DEFAULT, default)
+    return seconds or (default if monitor else 0)
+
+
+def auto_refresh(seconds: int) -> None:
+    """Seite alle `seconds` neu berechnen, ohne sie neu zu laden (Filter und Seitenwahl bleiben).
+
+    Ein Fragment mit Zeitgeber läuft beim Aufbau der Seite einmal mit (tut nichts) und stößt danach beim
+    ersten Zeitsignal einen Lauf der ganzen Seite an; der baut das Fragment und den Zeitgeber neu auf.
+    """
+    if not seconds:
+        return
+    st.session_state["_refresh_full_run"] = True
+
+    @st.fragment(run_every=seconds)
+    def _tick() -> None:
+        if st.session_state.get("_refresh_full_run"):
+            st.session_state["_refresh_full_run"] = False
+            return
+        st.rerun()
+
+    _tick()
 
 
 def _page() -> str:
@@ -677,7 +712,16 @@ def _page() -> str:
 
 
 def main() -> None:
-    st.set_page_config(page_title="RMV Echtzeit-Monitoring", layout="wide")
+    monitor = monitor_mode()
+    st.set_page_config(
+        page_title="RMV Echtzeit-Monitoring",
+        layout="wide",
+        initial_sidebar_state="collapsed" if monitor else "auto",
+    )
+    if monitor:  # weniger Rand oben, damit die Wabe auf den Bildschirm passt
+        st.markdown(
+            "<style>[data-testid=stMainBlockContainer]{padding-top:1.5rem}</style>", unsafe_allow_html=True
+        )
     st.title("RMV Echtzeit-Monitoring")
     page = _page()
     try:
@@ -926,6 +970,14 @@ def overview(
             key="show_hidden",
             help="Liste auf der Seite „Betreiber & ITCS verwalten“. Alarme bleiben für sie aus.",
         )
+        refresh = st.selectbox(
+            "Automatisch aktualisieren",
+            list(REFRESH_CHOICES),
+            index=0 if "refresh" in st.session_state else list(REFRESH_CHOICES).index(REFRESH_DEFAULT),
+            key="refresh",
+            help="Für einen Bildschirm im Büro. Adresse mit …&monitor=1: Seitenleiste eingeklappt, "
+            "Aktualisierung immer an.",
+        )
         st.caption(
             "Echtzeitquote = Fahrten mit Prognose / nicht ausgefallene Fahrten, nur Abfahrten in den "
             f"nächsten {cfg.metrics.horizon_min} min nach der Messung. Je Fahrt zählt der beste Zustand."
@@ -935,6 +987,9 @@ def overview(
     wanted = set(chosen)
     ops = metrics.dashboard_filter(view, rms_filter, show_hidden)
     h = cfg.metrics.horizon_min
+    every = refresh_seconds(refresh, monitor_mode())
+    auto_refresh(every)
+    st.caption(f"Stand {now:%H:%M}" + (f" · aktualisiert alle {every // 60} min" if every else ""))
     if group is not None:
         _group_page(path, group, now, h, ops, wanted, view, rms_filter, names, tz)
         return

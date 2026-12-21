@@ -106,6 +106,17 @@ Zugang wieder abschalten (Dashboard nur noch per SSH-Tunnel):
 sudo rm /etc/rmv-monitor/compose.override.yaml && cd /opt/rmv-monitor && sudo docker compose up -d
 ```
 
+## Bürobildschirm (Monitor-Adresse)
+Adresse als Startseite des Bildschirms (Seitenleiste eingeklappt, Aktualisierung immer an, Standard alle 2 min):
+```
+https://<server>/rmv-monitor?seite=uebersicht&monitor=1
+```
+Statt `uebersicht` auch `betreiber-wabe` oder `itcs`. Die Seite wird nicht neu geladen, sondern neu berechnet
+(Filter bleiben); oben steht „Stand HH:MM · aktualisiert alle 2 min“. Benutzer und Passwort fragt der Browser
+einmal ab und merkt sie sich – **nicht** in die Adresse schreiben (`https://name:passwort@…` landet im Verlauf).
+Vollbild: F11, dauerhaft z. B. `chromium --kiosk "<Adresse>"`. Nach einem Server-Update verbindet sich die Seite
+selbst neu (kurz „Connecting…“).
+
 ## Messung beschleunigen (Wartezeiten, Pause, gleichzeitige Abfragen)
 Jede Haltestelle wird in einer **frischen Browsersitzung** gemessen (mit eigenem Cookie-Dialog). Eine gemeinsame
 Sitzung je Runde wurde am 17.12.2026 ausprobiert und zurückgenommen: Auf der echten Seite brach ab der zweiten
