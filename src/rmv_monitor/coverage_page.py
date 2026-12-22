@@ -228,10 +228,17 @@ def render(
     ops = metrics.OpFilter() if with_hidden else metrics.OpFilter(exclude=view.hidden)
     tok = cache.token(conn, now)
     base = (since, until, cfg.metrics.horizon_min, with_hidden)  # wovon die Fahrten abhängen
-    all_states = cache.trip_states(conn, tok, since, until, cfg.metrics.horizon_min, metrics.OpFilter())
+    active = [e.hafas_id for e in entries if e.active and e.hafas_id]
+    # Nur aktive Haltestellen: gelöschte/deaktivierte haben noch Messdaten im Zeitraum, werden aber nicht mehr
+    # gemessen – sie würden Betreiber scheinbar abdecken (und stünden als HAFAS-Nummer in den Tabellen).
+    keep = set(active)
+    all_states = [
+        s
+        for s in cache.trip_states(conn, tok, since, until, cfg.metrics.horizon_min, metrics.OpFilter())
+        if s.stop_id in keep
+    ]
     states = [s for s in all_states if ops.keep(s.operator)]
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
-    active = [e.hafas_id for e in entries if e.active and e.hafas_id]
     op_cov = metrics.operator_coverage(states, days, cfg.tz)
     measured = {r.key for r in op_cov}
     unseen = sorted(
@@ -277,7 +284,7 @@ def render(
             durations,
             joint,
             [e.name for e in entries],
-            list(db.load_places(conn).values()),
+            [where for (sid, _name), where in db.load_places(conn).items() if sid in keep],
             None
             if feed is None
             else suggest_goals(
@@ -671,7 +678,8 @@ INTRO_HELP = (
     "Wie gut erfassen die abgefragten Haltestellen die Betreiber und ITCS-Systeme? „Dünn“ = an weniger "
     "Haltestellen oder mit weniger Fahrten je Tag als eingestellt – dort kann ein Ausfall unbemerkt bleiben "
     "oder ein Alarm auf wenigen Fahrten beruhen. Je Haltestelle (Beitrag, Linien nur hier): Seite "
-    "„Haltestellen“. "
+    "„Haltestellen“. Es zählen nur **aktive** Haltestellen: gelöschte und deaktivierte nicht, auch wenn ihre "
+    "Messdaten noch im Zeitraum liegen. "
     "Jede Tabelle lässt sich über das Symbol oben rechts als CSV herunterladen."
 )
 FEED_HELP = (

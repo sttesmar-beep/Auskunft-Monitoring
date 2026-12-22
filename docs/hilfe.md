@@ -165,6 +165,8 @@ Vier Reiter:
 Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`; Erklärungen hinter den „?“): Wie gut erfassen die abgefragten Haltestellen die
 Betreiber und ITCS-Systeme? Zeitraum 1, 7 oder 14 Tage (Standard 7). **Dünn** = an weniger als 2 Haltestellen
 oder mit weniger als 30 Fahrten je Tag (beides oben änderbar). Ausgeblendete Betreiber zählen nur mit Haken.
+Es zählen nur **aktive** Haltestellen: gelöschte und deaktivierte nicht, auch wenn ihre Messdaten noch im
+Zeitraum liegen – die Seite zeigt, was mit den heutigen Haltestellen gemessen wird (nach einem Tausch sofort).
 - **Optimieren:**
   1. dünn abgedeckte Betreiber, rms-RBL zuerst – hier hilft eine weitere Haltestelle;
   2. Haltestellen **ohne eigenen Beitrag**: alle ihre Betreiber **und Linien** werden auch an anderen

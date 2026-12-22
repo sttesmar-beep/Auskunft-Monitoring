@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from rmv_monitor import coverage_page, db, metrics, operators
+from rmv_monitor import coverage_page, db, metrics, operators, stops
 from rmv_monitor.config import Config
 from rmv_monitor.db import RunResult
 from tests.helpers import TZ, dep
@@ -17,7 +17,9 @@ OP_Y = "Ölmühle Verkehr"
 OP_Z = "Zett GmbH"
 OP_H = "Versteckt AG"
 OP_K = "Kronberg nie gesehen"
-EXTRA = "3009999"  # Haltestelle mit Daten, aber nicht (mehr) in der Liste
+EXTRA = "3009999"  # dritte aktive Haltestelle
+GONE = "3008881"  # gelöscht, Messdaten noch im Zeitraum
+PAUSED = "3008882"  # deaktiviert, Messdaten noch im Zeitraum
 
 
 def _save(
@@ -38,8 +40,11 @@ def _save(
 
 
 def _data(cfg: Config, conn: sqlite3.Connection, now: datetime) -> tuple[str, str]:
-    """A: X, Y (Y nur hier) · B: X, Z · EXTRA: nur Z (ersetzbar durch B) und der ausgeblendete H."""
+    """A: X, Y (Y nur hier) · B: X, Z · EXTRA: nur Z (ersetzbar durch B) und der ausgeblendete H.
+    B und EXTRA stehen als aktive Haltestellen in der Liste (A kommt aus der Konfiguration)."""
     a, b = cfg.stops[0].id, "3000002"
+    for name, sid in (("Zeil", b), ("Ärztehaus", EXTRA)):
+        stops.set_hafas_id(conn, stops.add_stop(conn, name, now).rowid, sid, now)
     for day in range(3):
         ts = now - timedelta(days=day, hours=2)
         _save(conn, a, ts, [(OP_X, 0)] * 10 + [(OP_Y, None)])
@@ -168,3 +173,37 @@ def test_page_marks_joint_spare(cfg: Config, conn: sqlite3.Connection) -> None:
     assert not at.exception, at.exception
     spare = next(f.value for f in at.dataframe if "gemeinsam weglassbar" in f.value.columns)
     assert len(spare) == 2 and list(spare["gemeinsam weglassbar"]).count("✓") == 1
+
+
+def _old_stops(conn: sqlite3.Connection, now: datetime) -> None:
+    """Gelöschte und deaktivierte Haltestelle mit Messdaten im Zeitraum: Y und Z kämen dort auch vor."""
+    for name, sid in (("Alte Haltestelle", GONE), ("Pause Haltestelle", PAUSED)):
+        _save(conn, sid, now - timedelta(hours=3), [(OP_Y, 0), (OP_Z, 0), (OP_X, 0)])
+        entry = stops.add_stop(conn, name, now)
+        stops.set_hafas_id(conn, entry.rowid, sid, now)
+        if sid == GONE:
+            stops.delete_stop(conn, entry.rowid, now)
+        else:
+            stops.set_active(conn, entry.rowid, False, now)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_page_counts_only_active_stops(cfg: Config, conn: sqlite3.Connection) -> None:
+    """Abdeckung = was mit den heutigen Haltestellen gemessen wird: gelöschte und deaktivierte zählen nicht,
+    auch wenn ihre Messdaten noch im Zeitraum liegen (Fehler: gelöschte als HAFAS-Nummer in den Tauschpaaren,
+    deckten Betreiber ab und machten aktive Haltestellen scheinbar weglassbar)."""
+    now = datetime.now(TZ)
+    _data(cfg, conn, now)
+    _old_stops(conn, now)
+    conn.commit()
+    at = _app("abdeckung")
+    assert not at.exception, at.exception
+    frames = [d.value for d in at.dataframe]
+    cells = {str(v) for f in frames for col in f.columns for v in f[col]}
+    for gone in (GONE, PAUSED, "Alte Haltestelle", "Pause Haltestelle"):
+        assert gone not in cells
+    ops = next(f for f in frames if "Stunden mit Fahrten" in f.columns)
+    per_op = dict(zip(ops["Betreiber"], ops["Haltestellen"], strict=True))
+    assert int(per_op[OP_Y]) == 1 and int(per_op[OP_Z]) == 2 and int(per_op[OP_X]) == 2
+    spare = next(f for f in frames if "gemeinsam weglassbar" in f.columns)
+    assert len(spare) == 2  # B und EXTRA wie ohne die alten; A bleibt unverzichtbar (Y nur hier)

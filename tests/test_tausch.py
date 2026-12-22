@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from rmv_monitor import coverage_page, db, gtfs, metrics
+from rmv_monitor import coverage_page, db, gtfs, metrics, stops
 from rmv_monitor.config import Config
 from rmv_monitor.db import RunResult
 from tests.helpers import TZ, dep
@@ -265,6 +265,26 @@ def test_page_skips_measured_places(tmp_path: Path, cfg: Config, conn: sqlite3.C
     sugg = next(f.value for f in at.dataframe if "Haltestelle (Fahrplan)" in f.value.columns)
     assert gtfs.DISTRICTS["06531"] not in set(sugg["Kreis"])  # Gießen fehlt, Frankfurt bleibt
     assert gtfs.DISTRICTS["06412"] in set(sugg["Kreis"])
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_page_suggests_place_of_deleted_stop(tmp_path: Path, cfg: Config, conn: sqlite3.Connection) -> None:
+    """Gelöschte Haltestelle in Gießen wird nicht mehr gemessen: dort wieder etwas vorschlagen."""
+    from tests.test_dashboard import _app
+
+    now = datetime.now(TZ)
+    rows, info = gtfs.read_feed(make_feed(tmp_path / "k.zip", short=True), TODAY)
+    gtfs.store(conn, rows, info, "test", now)
+    d = replace(dep(now + timedelta(minutes=5), line="Z 999", stop_id="3008881"), lon=GI_LON, lat=GI_LAT)
+    db.save_run(conn, RunResult("3008881", now, True, "net", [d]))
+    gone = stops.add_stop(conn, "Gießen alt", now)
+    stops.set_hafas_id(conn, gone.rowid, "3008881", now)
+    stops.delete_stop(conn, gone.rowid, now)
+    conn.commit()
+    at = _app("abdeckung")
+    assert not at.exception, at.exception
+    sugg = next(f.value for f in at.dataframe if "Haltestelle (Fahrplan)" in f.value.columns)
+    assert gtfs.DISTRICTS["06531"] in set(sugg["Kreis"])
 
 
 # --- Reihenfolge „gültige Daten“: erst nie gemessene, dann dünne Betreiber/ITCS, dann Linien ---
