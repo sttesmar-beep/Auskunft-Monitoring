@@ -299,7 +299,7 @@ def render(
             lambda key, compute: cache.memo(tok, (*base, min_stops, min_per_day, *key), compute),
             conn,
             {e.hafas_id: e.rowid for e in entries if e.hafas_id},
-            now,
+            datetime.now(cfg.tz),  # Anlegen/Tauschen: echte Uhrzeit, nicht der Stand der Seite
         )
     with t_ops:
         ui.table(op_tab, _QUOTE_COL)

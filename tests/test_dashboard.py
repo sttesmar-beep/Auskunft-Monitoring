@@ -451,7 +451,7 @@ def test_dashboard_pages_in_sidebar(cfg: Config) -> None:
     )
     assert (look.value, edit.value) == ("Übersicht", None)  # in der anderen Gruppe nichts gewählt
     assert not at.expander and not any(b.key in ("test_mail", "delete_stop") for b in at.button)
-    assert any(d.label == "Zeitraum (Sollzeit)" for d in at.sidebar.date_input)  # Filter nur hier
+    assert at.sidebar.radio(key="period_mode").label == "Zeitraum (Sollzeit)"  # Filter nur hier
 
     go(at, "Alarme & Benachrichtigung")
     assert current_page(at) == "Alarme & Benachrichtigung"

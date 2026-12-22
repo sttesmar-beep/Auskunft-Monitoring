@@ -289,3 +289,73 @@ def test_overview_acknowledge_and_end_buttons(cfg: Config, conn: sqlite3.Connect
     assert any("beendet" in s.value for s in at.success)
     assert alerts.active_alerts(conn) == []
     assert "✓ Keine aktiven Alarme" in " ".join(m.value for m in at.markdown)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_acknowledge_stores_real_time(
+    cfg: Config, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Die Seite rechnet mit einem bis zu 10 min alten Stand; Schreibaktionen brauchen die echte Uhrzeit
+    (sonst „quittiert“ vor Beginn des Alarms)."""
+    from rmv_monitor import cache
+
+    monkeypatch.setattr(cache, "stand", lambda now: now - timedelta(minutes=9))
+    now = datetime.now(TZ).replace(microsecond=0)
+    key = f"no_rt_stop:{cfg.stops[0].id}"
+    alerts.update_state(conn, [alerts.Finding(key, "no_rt_stop", "Halt", "d")], now, 24)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.button(key=f"ack_{key}").click().run()
+    assert not at.exception, at.exception
+    [row] = alerts.active_alerts(conn)
+    assert db.from_db_ts(row["ack_ts"]) >= db.from_db_ts(row["first_ts"])
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_add_stop_stores_real_time(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rmv_monitor import cache
+
+    monkeypatch.setattr(cache, "stand", lambda now: now - timedelta(minutes=9))
+    before = datetime.now(TZ).replace(microsecond=0)
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["seite"] = "haltestellen"
+    at.run()
+    at.text_input(key="new_stop_name").input("Neue Haltestelle")
+    at.button(key="FormSubmitter:new_stop-Hinzufügen").click().run()
+    assert not at.exception, at.exception
+    created = conn.execute("SELECT created_ts FROM stops WHERE name = 'Neue Haltestelle'").fetchone()[0]
+    assert db.from_db_ts(created) >= before
+
+
+def _save_trips(conn: sqlite3.Connection, stop_id: str, planned: datetime, rt: bool, n: int) -> None:
+    deps = [
+        dep(
+            planned + timedelta(minutes=i % 5),
+            stop_id=stop_id,
+            trip=f"{stop_id}-{planned:%d%H%M}-{i}",
+            rt_delay=1 if rt else None,
+        )
+        for i in range(n)
+    ]
+    db.save_run(conn, RunResult(stop_id, planned - timedelta(minutes=10), True, "net", deps))
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_overview_default_last_24h_with_trend(cfg: Config, conn: sqlite3.Connection) -> None:
+    """Standard: letzte 24 h rollierend; Trend gegen die 24 h davor (aus den Messdaten)."""
+    now = datetime.now(TZ)
+    sid = cfg.stops[0].id
+    _save_trips(conn, sid, now - timedelta(hours=2), True, 60)  # in den letzten 24 h: 60 mit Echtzeit
+    _save_trips(conn, sid, now - timedelta(hours=30), False, 60)  # 24–48 h davor: 0 mit Echtzeit
+    _save_trips(conn, sid, now - timedelta(hours=60), False, 7)  # noch früher: zählt nirgends
+    conn.commit()
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert at.radio(key="period_mode").value == dashboard.PERIOD_24H
+    text = " ".join(m.value for m in at.markdown)
+    assert "letzte 24 h" in " ".join(s.value for s in at.subheader)
+    assert "<span>Fahrten</span><b>60</b>" in text  # nur die letzten 24 h
+    assert "▲ +100,0 Pkt." in text and "24 h davor" in text
+    at.radio(key="period_mode").set_value(dashboard.PERIOD_DAYS).run()  # Tage wählen: wie bisher 7 Tage
+    assert not at.exception, at.exception
+    ops = next(d.value for d in at.dataframe if "Betreiber" in d.value.columns)
+    assert int(ops["Fahrten"].sum()) == 127

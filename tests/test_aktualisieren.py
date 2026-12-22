@@ -78,7 +78,9 @@ def _free_port() -> int:
 def _save(conn: sqlite3.Connection, stop_id: str) -> None:
     now = datetime.now(TZ)
     rows = [dep(now + timedelta(minutes=5 + i), stop_id=stop_id, trip=f"{stop_id}-{i}") for i in range(3)]
-    db.save_run(conn, RunResult(stop_id, now - timedelta(minutes=1), True, "net", rows))
+    # vor 11 min gemessen: liegt immer vor dem 10-min-Stand der Seite (cache.stand), kommt aber erst nach dem
+    # Seitenaufruf in die Datenbank – die Seite muss sie beim nächsten Selbst-Aktualisieren zeigen
+    db.save_run(conn, RunResult(stop_id, now - timedelta(minutes=11), True, "net", rows))
 
 
 def test_page_refreshes_itself_in_browser(tmp_path: Path, cfg: Config, conn: sqlite3.Connection) -> None:

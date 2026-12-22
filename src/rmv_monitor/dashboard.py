@@ -417,17 +417,23 @@ def trend_text(tr: metrics.Trend | None) -> str:
     delta = f"{tr.delta_pp:+.1f}".replace(".", ",").replace("-", "−")
     return (
         f'<small class="trend trend-{cls}" title="vorher {_pct(tr.previous.quote)} bei '
-        f'{_int(tr.previous.eligible)} Fahrten">{arrow} {delta} Pkt. ggü. {tr.first:%d.%m.}–{tr.last:%d.%m.}'
+        f'{_int(tr.previous.eligible)} Fahrten">{arrow} {delta} Pkt. ggü. '
+        f"{html.escape(tr.label) if tr.label else f'{tr.first:%d.%m.}–{tr.last:%d.%m.}'}"
         "</small>"
     )
 
 
 def kpi_mobile(
-    total: metrics.QuoteRow, alarms: int, start: date, end: date, tr: metrics.Trend | None = None
+    total: metrics.QuoteRow,
+    alarms: int,
+    start: date,
+    end: date,
+    tr: metrics.Trend | None = None,
+    label: str | None = None,
 ) -> str:
     """Kennzahlen als eine Zeile ganz oben – nur auf dem Handy sichtbar (CSS in ui.page_head), damit die
     Quote ohne Scrollen zu sehen ist. Nur Zahlen und Datum, keine freien Texte."""
-    period = f"{start:%d.%m.}" if start == end else f"{start:%d.%m.}–{end:%d.%m.}"
+    period = label or (f"{start:%d.%m.}" if start == end else f"{start:%d.%m.}–{end:%d.%m.}")
     alarm_text = "keine Alarme" if not alarms else f"{alarms} Alarm{'e' if alarms != 1 else ''}"
     return (
         f'<div class="kpi-mobile"><span>Echtzeitquote {period}</span><b>{_pct(total.quote)}</b>'
@@ -768,7 +774,10 @@ NAV_GROUPS = {
 }
 GROUP_PAGES = {"betreiber-wabe": "Betreiber", "itcs": "ITCS"}  # Seite → Wabe je Betreiber/ITCS-System
 # Filter der Seitenleiste, die beim Wechsel zwischen Übersicht/Betreiber/ITCS erhalten bleiben
-SHARED_FILTERS = ("stop_scope", "stop_pick", "rms_filter", "show_hidden", "refresh")
+SHARED_FILTERS = ("stop_scope", "stop_pick", "rms_filter", "show_hidden", "refresh", "period_mode")
+PERIOD_24H = "letzte 24 h"
+PERIOD_DAYS = "Tage wählen"
+ROLLING_HOURS = 24
 # Automatisch aktualisieren (nur Ansichtsseiten; auf Verwaltungsseiten gingen sonst Eingaben verloren)
 REFRESH_CHOICES = {"aus": 0, "1 min": 60, "2 min": 120, "5 min": 300}
 REFRESH_DEFAULT = "2 min"
@@ -862,7 +871,7 @@ def main() -> None:
             eff, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
             t_last, t_manage = stops_page.render(conn, eff, stops.list_stops(conn), now)
             with t_manage:
-                manage_stops(conn, now)
+                manage_stops(conn, datetime.now(tz))  # Schreiben: echte Uhrzeit, nicht der Stand
             with t_last:
                 lights = stop_lights(conn, stops.list_stops(conn), tz, now)
                 if lights:
@@ -906,9 +915,10 @@ def md_text(text: str) -> str:
     return _MD_SPECIAL.sub(r"\\\1", text)
 
 
-def alarm_actions(path: Path, active: list[sqlite3.Row], now: datetime, tz: tzinfo) -> None:
+def alarm_actions(path: Path, active: list[sqlite3.Row], tz: tzinfo) -> None:
     """Je aktivem Alarm „Quittieren“ (keine Erinnerungen mehr) und „Beenden“ (still; kommt wieder, wenn
-    die Ursache weiterbesteht). Aufgeklappt nur auf Wunsch, damit der Alarmblock oben kompakt bleibt."""
+    die Ursache weiterbesteht). Aufgeklappt nur auf Wunsch, damit der Alarmblock oben kompakt bleibt.
+    Gespeichert wird die echte Uhrzeit des Klicks, nicht der Stand der Seite (cache.stand)."""
     msg = st.session_state.pop("alarm_msg", None)
     if msg:
         st.success(msg)
@@ -930,10 +940,10 @@ def alarm_actions(path: Path, active: list[sqlite3.Row], now: datetime, tz: tzin
             done = None
             if c2.button("Quittieren", key=f"ack_{a['key']}", disabled=bool(ack)):
                 with db.opened(path) as conn:
-                    done = "quittiert" if alerts.acknowledge(conn, a["key"], now) else None
+                    done = "quittiert" if alerts.acknowledge(conn, a["key"], datetime.now(tz)) else None
             if c3.button("Beenden", key=f"end_{a['key']}"):
                 with db.opened(path) as conn:
-                    done = "beendet" if alerts.end_manually(conn, a["key"], now) else None
+                    done = "beendet" if alerts.end_manually(conn, a["key"], datetime.now(tz)) else None
             if done:
                 st.session_state["alarm_msg"] = f"„{label} – {a['subject']}“ {done}."
                 st.rerun()
@@ -1038,7 +1048,7 @@ def _group_page(
         ]
         active = alerts.active_alerts(conn)
     st.markdown(alarm_banner(active, now, tz), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
-    alarm_actions(path, active, now, tz)
+    alarm_actions(path, active, tz)
     st.subheader(f"Echtzeit je {'Betreiber' if group == 'Betreiber' else 'ITCS-System'} (letzte 60 min)")
     st.caption(coverage_line(recent, view))
     _group_wabe(group, recent, seen, view, rms_filter, names, active)
@@ -1071,14 +1081,26 @@ def overview(
     with st.sidebar:
         st.header("Filter")
         start_d, end_d = today, today
+        rolling = False
         if group is None:
-            picked = st.date_input(
-                "Zeitraum (Sollzeit)",
-                (today - timedelta(days=6), today),
-                max_value=today,
-                format="DD.MM.YYYY",
+            rolling = (
+                st.radio(
+                    "Zeitraum (Sollzeit)",
+                    [PERIOD_24H, PERIOD_DAYS],
+                    horizontal=True,
+                    key="period_mode",
+                    help="„letzte 24 h“ rollierend bis zum Stand; „Tage wählen“: ganze Kalendertage.",
+                )
+                == PERIOD_24H
             )
-            start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
+            if not rolling:
+                picked = st.date_input(
+                    "Tage",
+                    (today - timedelta(days=6), today),
+                    max_value=today,
+                    format="DD.MM.YYYY",
+                )
+                start_d, end_d = picked if isinstance(picked, tuple) and len(picked) == 2 else (today, today)
         stop_names = {s.id: s.name for s in cfg.stops}  # nur aktive, eingerichtete
         scope = st.radio("Haltestellen", ["Alle", "Auswahl"], horizontal=True, key="stop_scope")
         if scope == "Auswahl":
@@ -1119,6 +1141,11 @@ def overview(
         )
     since = datetime.combine(start_d, time.min, tz)
     until = datetime.combine(end_d + timedelta(days=1), time.min, tz)
+    period = f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}"
+    if rolling:
+        since, until = now - timedelta(hours=ROLLING_HOURS), now
+        start_d = since.date()
+        period = PERIOD_24H  # bis zum Stand (oben „Stand HH:MM“)
     wanted = set(chosen)
     ops = metrics.dashboard_filter(view, rms_filter, show_hidden)
     h = cfg.metrics.horizon_min
@@ -1161,12 +1188,21 @@ def overview(
             if s.stop_id in wanted
         ]
         total = metrics.overall(states)
-        tr = metrics.trend(total, conn, start_d, end_d, ops, wanted)
+        if rolling:
+            before = cache.trip_states(conn, tok, since - timedelta(hours=ROLLING_HOURS), since, h, ops)
+            tr = metrics.trend_rolling(
+                total, [s for s in before if s.stop_id in wanted], since, ROLLING_HOURS
+            )
+        else:
+            tr = metrics.trend(total, conn, start_d, end_d, ops, wanted)
         history = metrics.daily_quotes(conn, today - timedelta(days=HISTORY_DAYS), today, ops, wanted)
 
-    st.markdown(kpi_mobile(total, len(active), start_d, end_d, tr), unsafe_allow_html=True)  # nur Zahlen
+    st.markdown(  # nur Zahlen und Datum
+        kpi_mobile(total, len(active), start_d, end_d, tr, PERIOD_24H if rolling else None),
+        unsafe_allow_html=True,
+    )
     st.markdown(alarm_banner(active, now, tz), unsafe_allow_html=True)  # Texte in alarm_banner maskiert
-    alarm_actions(path, active, now, tz)
+    alarm_actions(path, active, tz)
     if stuck:
         st.markdown(_BANNER_CSS + setup_hint(stuck), unsafe_allow_html=True)  # Texte maskiert
 
@@ -1176,7 +1212,7 @@ def overview(
         st.caption(coverage_line(recent, view))
         _stop_wabe(lights, active)
     with right:
-        st.subheader(f"{start_d:%d.%m.} – {end_d:%d.%m.%Y}")
+        st.subheader(period)
         st.markdown(kpi_tiles(total, tr), unsafe_allow_html=True)  # nur Zahlen, keine freien Texte
         st.markdown(cycle_card(load), unsafe_allow_html=True)
         if last:

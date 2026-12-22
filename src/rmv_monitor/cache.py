@@ -1,7 +1,8 @@
 """Zwischenspeicher für das Dashboard: Seitenwechsel und Klicks rechnen nur neu, wenn sich etwas geändert hat.
 
 Schlüssel = Datenbankdatei + Datenstand + Parameter der Berechnung. Datenstand:
-- Messungen bis zum Anfang der laufenden Minute (`stand`): neue Messungen zählen ab der nächsten Minute;
+- Messungen bis zum Beginn des laufenden 10-Minuten-Abschnitts (`stand`): neue Messungen zählen ab dem
+  nächsten Abschnitt (höchstens 10 min später, wie der Messtakt);
 - kleine Tabellen, die man im Dashboard oder per Befehl ändert (Haltestellen, Einstellungen, Betreiber/ITCS,
   Fahrplan-Zuordnung, eingelesener Fahrplan) – als Prüfsumme, jede Änderung rechnet sofort neu.
 
@@ -34,9 +35,13 @@ _CONFIG_QUERIES = {
 }
 
 
+STAND_MIN = 10  # Messtakt: so lange gilt ein Ergebnis (auf dem Server kommt alle ~5 s ein Messlauf)
+
+
 def stand(now: datetime) -> datetime:
-    """Zeitpunkt, mit dem die Seite rechnet: Anfang der laufenden Minute (Anzeige „Stand“ bleibt gleich)."""
-    return now.replace(second=0, microsecond=0)
+    """Zeitpunkt, mit dem die Seiten rechnen: Beginn des laufenden 10-Minuten-Abschnitts. Neue Messungen
+    zählen ab dem nächsten Abschnitt; Schreibaktionen nehmen die echte Uhrzeit, nicht diesen Stand."""
+    return now.replace(minute=now.minute - now.minute % STAND_MIN, second=0, microsecond=0)
 
 
 def db_file(conn: sqlite3.Connection) -> str | None:

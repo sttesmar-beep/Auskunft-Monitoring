@@ -86,7 +86,9 @@ Namen werden nach zwei Zeilen gekürzt, der volle Name steht im Hinweis (Maus au
 „⏳ wird eingerichtet“, bis der Collector ihre HAFAS-ID ermittelt hat.
 
 **Automatisch aktualisieren** (Seitenleiste, Standard alle 2 min, auch 1 oder 5 min oder aus): Übersicht,
-Betreiber und ITCS werden neu berechnet, ohne dass sich Filter oder Seite ändern; oben „Stand HH:MM“. Die
+Betreiber und ITCS werden neu berechnet, ohne dass sich Filter oder Seite ändern; oben „Stand HH:MM“. Neue
+Messungen kommen in Kennzahlen, Tabellen und Betreiber-/ITCS-Waben mit dem nächsten 10-Minuten-Stand an; Alarme
+und die Haltestellen-Wabe zeigen immer den neuesten Stand. Die
 Verwaltungsseiten aktualisieren sich nie selbst, damit Eingaben nicht verloren gehen. Für einen Bildschirm im Büro:
 Adresse mit `&monitor=1` (Seitenleiste eingeklappt, Aktualisierung immer an), siehe `docs/betrieb.md`.
 
@@ -108,10 +110,11 @@ Zuordnung (im Haus und extern) oder ohne Zuordnung erscheinen nur unter „alle�
 darunter **„Ausgeblendete Betreiber zeigen (N)“**.
 
 Rechts die Kennzahlen für den gewählten Zeitraum (2×2, bei wenig Platz untereinander). Unter der Echtzeitquote
-steht der **Trend** gegenüber den gleich vielen Tagen davor (Zeitraum 1 Tag → Vortag, 7 Tage → die 7 Tage davor):
+steht der **Trend**: bei „letzte 24 h“ gegenüber den 24 h davor (aus den Messdaten), bei „Tage wählen“ gegenüber
+den gleich vielen Tagen davor (1 Tag → Vortag, 7 Tage → die 7 Tage davor, aus den Tageswerten):
 ▲ besser, ▼ schlechter, → weniger als 0,5 Prozentpunkte Unterschied; Maus darauf zeigt die Quote vorher. Er fehlt,
-solange es für den Vergleichszeitraum keine Tageswerte gibt (sie entstehen nachts, siehe „Verlauf“) oder dort
-weniger als 50 Fahrten lagen. Daneben die Kachel **Messrunde**: wie lange eine Runde über alle
+wenn im Vergleichszeitraum weniger als 50 Fahrten lagen oder (bei „Tage wählen“) es dafür noch keine Tageswerte
+gibt (sie entstehen nachts, siehe „Verlauf“). Daneben die Kachel **Messrunde**: wie lange eine Runde über alle
 Haltestellen dauert (letzte Messdauer je Haltestelle + Pausen, dieselbe Schätzung wie der Alarm „Messrunde zu
 lang“), im Verhältnis zum Takt. ✓ grün unter 60 %, ⚠ gelb bis zur Grenze (Einstellung „Messrunde zu lang“,
 Standard 80 %; ist der Alarm aus, gilt 100 %), ⛔ rot darüber. „Platz für ca. N weitere Haltestellen“ rechnet mit
@@ -124,7 +127,8 @@ Betreiber-Alarms (Standard 80 %), rot = darunter, blau = darüber. Gestrichelte 
 Aussage. Schlechteste Zeile oben. Maus auf eine Zelle zeigt Quote und Fahrten; Reiter „Tabelle“ zeigt dieselben
 Zahlen als Liste.
 
-Links: Zeitraum, Haltestellen „Alle“ oder „Auswahl“ (dann Einzelauswahl). Die Tabellen Betreiber/Linien/
+Links: **Zeitraum** – Standard **„letzte 24 h“** (rollierend, Sollzeit der Abfahrten), oder **„Tage wählen“**
+(ganze Kalendertage im Datumsfeld, wie früher; Standard dort die letzten 7 Tage); Haltestellen „Alle“ oder „Auswahl“ (dann Einzelauswahl). Die Tabellen Betreiber/Linien/
 Abfahrtsorte zeigen nur Zeilen ab einer Mindestzahl Fahrten (Standard 20, Feld darüber; die Zahl ausgeblendeter
 Zeilen steht dabei) und sind nach Fahrten ohne Echtzeit sortiert, meiste zuerst.
 „Verlauf“ zeigt die Echtzeitquote je Tag (bis zu einem Jahr, mit den Filtern links, ohne heute) als Linie und
@@ -192,9 +196,10 @@ Zeitraum liegen – die Seite zeigt, was mit den heutigen Haltestellen gemessen 
      gelöscht; Verlauf bleibt, unter „Haltestellen“ → „Verwalten“ wieder aktivierbar). Gibt es den Namen schon,
      passiert nichts – die alte bleibt aktiv.
 
-  Die Seiten rechnen mit dem Stand der letzten vollen Minute und merken sich das Ergebnis: ein Seitenwechsel
-  dauert dann unter einer Sekunde. Neue Messungen erscheinen ab der nächsten Minute, Änderungen an Haltestellen
-  und Einstellungen sofort.
+  Alle Auswertungsseiten rechnen mit dem Stand der letzten vollen 10 Minuten (wie der Messtakt; oben „Stand
+  HH:MM“) und merken sich das Ergebnis: Seitenwechsel und erneute Aufrufe dauern dann unter einer Sekunde, nur
+  der erste Aufruf nach einem neuen Stand rechnet neu. Neue Messungen erscheinen also höchstens 10 min später,
+  Änderungen an Haltestellen und Einstellungen sofort; Alarme rechnet der Collector unabhängig davon.
 - **Betreiber / ITCS:** Tabellen mit Haltestellen, Fahrten je Tag, Echtzeitquote, Stunden mit
   Fahrten, zuletzt gesehen; sortierbar per Klick auf die Spalte, Download als CSV über das Symbol oben rechts.
   Ein Betreiber mit mehreren ITCS-Systemen zählt bei jedem.

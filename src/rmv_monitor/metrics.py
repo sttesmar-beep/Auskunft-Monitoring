@@ -1193,6 +1193,7 @@ class Trend:
     first: date
     last: date
     delta_pp: float  # aktuelle Quote − vorige Quote, in Prozentpunkten
+    label: str = ""  # Text statt der Daten, z. B. „24 h davor“
 
 
 MIN_TREND_TRIPS = 50  # darunter kein Vergleich (Zufall)
@@ -1216,6 +1217,21 @@ def trend(
         sum(q.with_rt for _d, q in rows),
         sum(q.cancelled for _d, q in rows),
     )
+    return compare(current, prev, first, last)
+
+
+def compare(current: QuoteRow, prev: QuoteRow, first: date, last: date, label: str = "") -> Trend | None:
+    """Trend aus zwei Quoten; ohne Vergleich (zu wenige Fahrten vorher, keine Quote) None."""
     if current.quote is None or prev.quote is None or prev.eligible < MIN_TREND_TRIPS:
         return None
-    return Trend(prev, first, last, round((current.quote - prev.quote) * 100, 1))
+    return Trend(prev, first, last, round((current.quote - prev.quote) * 100, 1), label)
+
+
+def trend_rolling(
+    current: QuoteRow, previous: Iterable[TripState], since: datetime, hours: int
+) -> Trend | None:
+    """Quote der letzten `hours` Stunden gegen die gleich lange Zeit davor (aus den Messdaten, nicht aus den
+    Tageswerten: die rechnen in ganzen Tagen). `previous` = Fahrten von since − hours bis since."""
+    prev = overall(previous)
+    start = since - timedelta(hours=hours)
+    return compare(current, prev, start.date(), since.date(), f"{hours} h davor")

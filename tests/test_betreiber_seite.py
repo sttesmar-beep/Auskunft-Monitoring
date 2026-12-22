@@ -34,7 +34,8 @@ def _save(conn: sqlite3.Connection, stop_id: str, ts: datetime, deps: list[tuple
 
 def _data(cfg: Config, conn: sqlite3.Connection) -> None:
     now = datetime.now(TZ)
-    _save(conn, cfg.stops[0].id, now - timedelta(minutes=5), [(OP_RMS, 0), (OP_EXT, None), (OP_NEW, 0)])
+    # 15 min: immer vor dem 10-min-Stand der Seite (cache.stand) und in den letzten 60 min
+    _save(conn, cfg.stops[0].id, now - timedelta(minutes=15), [(OP_RMS, 0), (OP_EXT, None), (OP_NEW, 0)])
 
 
 def _wabe(at: AppTest) -> str:

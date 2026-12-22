@@ -92,12 +92,15 @@ def _file_db(tmp_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def test_stand_is_start_of_minute() -> None:
+def test_stand_is_start_of_ten_minutes() -> None:
+    """Auf dem Server kommt alle ~5 s ein Messlauf: mit Minuten-Stand war der Speicher jede Minute leer."""
     from rmv_monitor import cache
 
     now = datetime(2026, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
-    assert cache.stand(now) == datetime(2026, 12, 31, 23, 59, tzinfo=UTC)
+    assert cache.stand(now) == datetime(2026, 12, 31, 23, 50, tzinfo=UTC)
     assert cache.stand(cache.stand(now)) == cache.stand(now)
+    assert cache.stand(datetime(2026, 12, 31, 0, 0, tzinfo=UTC)) == datetime(2026, 12, 31, 0, 0, tzinfo=UTC)
+    assert cache.stand(datetime(2026, 12, 31, 0, 9, 59, tzinfo=UTC)).minute == 0
 
 
 def test_token_changes_with_data_and_settings(tmp_path: Path) -> None:
@@ -118,7 +121,10 @@ def test_token_changes_with_data_and_settings(tmp_path: Path) -> None:
     assert one != full  # neue Messung vor dem Stand
     db.save_run(conn, RunResult("1", at + timedelta(seconds=30), True, "net", [dep(at, stop_id="1")]))
     assert cache.token(conn, at) == one  # Messung in der laufenden Minute: erst ab der nächsten
-    assert cache.token(conn, at + timedelta(minutes=1)) != one
+    for later in (1, 5, 9):  # weitere Läufe innerhalb der 10 min: gleicher Stand, Speicher gilt weiter
+        db.save_run(conn, RunResult("1", at + timedelta(minutes=later), True, "net", [dep(at, stop_id="1")]))
+        assert cache.token(conn, cache.stand(at + timedelta(minutes=later, seconds=30))) == one
+    assert cache.token(conn, cache.stand(at + timedelta(minutes=10))) != one
     stops.add_stop(conn, "Neu 'Halt' 50%_;", at)
     two = cache.token(conn, at)
     assert two != one  # Haltestelle angelegt: sofort neu

@@ -205,6 +205,7 @@ def test_overview_with_history_and_trend(cfg: Config, conn: sqlite3.Connection) 
         with conn:
             conn.execute("INSERT INTO daily_stats VALUES (?, ?, 'SWG', 100, 50, 1)", (d.isoformat(), sid))
     at = _app()
+    at.radio(key="period_mode").set_value(dashboard.PERIOD_DAYS).run()  # Trend aus den Tageswerten
     assert not at.exception, at.exception
     assert "Verlauf" in [t.label for t in at.tabs]
     assert at.get("arrow_vega_lite_chart") or at.get("vega_lite_chart")
@@ -269,3 +270,26 @@ def test_run_forever_calls_nightly() -> None:
     import inspect
 
     assert "nightly(cfg, config.db_path(), now)" in inspect.getsource(scheduler.run_forever)
+
+
+def _state(i: int, rt: bool) -> metrics.TripState:
+    planned = datetime(2026, 12, 21, 9, 0, tzinfo=TZ) + timedelta(minutes=i)
+    return metrics.TripState(
+        f"t{i}", "Ort", planned, "1", "L1", "Ziel", "SWG", rt, False, 0 if rt else None, "net"
+    )
+
+
+def test_trend_rolling_against_24h_before() -> None:
+    """Gegenrechnung: gleiche Regel wie der Tages-Trend (ab 50 Fahrten vorher), Daten aus den Messungen."""
+    since = datetime(2026, 12, 22, 8, 0, tzinfo=TZ)
+    current = metrics.QuoteRow("Gesamt", 100, 90, 0)
+    prev = [_state(i, rt=i < 40) for i in range(80)]  # 40 von 80 mit Echtzeit
+    tr = metrics.trend_rolling(current, prev, since, 24)
+    assert tr is not None and tr.delta_pp == 40.0 and tr.label == "24 h davor"
+    assert tr.previous == metrics.overall(prev) and (tr.first, tr.last) == (
+        date(2026, 12, 21),
+        date(2026, 12, 22),
+    )
+    assert metrics.trend_rolling(current, prev[:49], since, 24) is None  # zu wenige Fahrten vorher
+    assert metrics.trend_rolling(metrics.QuoteRow("Gesamt", 0, 0, 0), prev, since, 24) is None
+    assert "ggü. 24 h davor" in dashboard.trend_text(tr)
