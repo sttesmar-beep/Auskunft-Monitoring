@@ -232,21 +232,39 @@ def render(
     # Nur aktive Haltestellen: gelöschte/deaktivierte haben noch Messdaten im Zeitraum, werden aber nicht mehr
     # gemessen – sie würden Betreiber scheinbar abdecken (und stünden als HAFAS-Nummer in den Tabellen).
     keep = set(active)
-    all_states = [
-        s
-        for s in cache.trip_states(conn, tok, since, until, cfg.metrics.horizon_min, metrics.OpFilter())
-        if s.stop_id in keep
-    ]
-    states = [s for s in all_states if ops.keep(s.operator)]
     names = {e.hafas_id: e.name for e in entries if e.hafas_id}
-    op_cov = metrics.operator_coverage(states, days, cfg.tz)
+
+    def evaluate() -> tuple[
+        Any, ...
+    ]:  # teurer Teil, einmal je Datenstand (Haltestellen/Betreiber im Datenstand)
+        all_states = [
+            s
+            for s in cache.trip_states(conn, tok, since, until, cfg.metrics.horizon_min, metrics.OpFilter())
+            if s.stop_id in keep
+        ]
+        states = [s for s in all_states if ops.keep(s.operator)]
+        stop_cov = metrics.stop_coverage(states, days, active)
+        durations = metrics.mean_durations(conn, since)
+        return (
+            all_states,
+            states,
+            metrics.operator_coverage(states, days, cfg.tz),
+            metrics.coverage_by(states, days, cfg.tz, lambda s: view.systems.get(s.operator, ())),
+            stop_cov,
+            durations,
+            metrics.spare_stops(states, spare_order(stop_cov, durations, names)),
+        )
+
+    found = cache.memo(tok, ("coverage", *base, str(cfg.tz)), evaluate)
+    # Kopien: Aufrufer dürfen ihre Listen verändern, der Speicher bleibt heil
+    all_states, states, op_cov, itcs_cov, stop_cov = (list(x) for x in found[:5])
+    durations, joint = dict(found[5]), list(found[6])
     measured = {r.key for r in op_cov}
     unseen = sorted(
         (op for op in view.systems if op not in measured and (with_hidden or op not in view.hidden)),
         key=str.casefold,
     )
     op_tab = operator_rows(op_cov, view, names, cfg.tz, min_stops, min_per_day)
-    itcs_cov = metrics.coverage_by(states, days, cfg.tz, lambda s: view.systems.get(s.operator, ()))
     itcs_tab = itcs_rows(
         itcs_cov,
         view,
@@ -254,9 +272,6 @@ def render(
         min_stops,
         min_per_day,
     )
-    stop_cov = metrics.stop_coverage(states, days, active)
-    durations = metrics.mean_durations(conn, since)
-    joint = metrics.spare_stops(states, spare_order(stop_cov, durations, names))
     stop_tab = stop_rows(stop_cov, names, durations, frozenset(joint))
     feed = cache.memo(
         tok,

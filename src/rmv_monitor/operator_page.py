@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, timedelta, tzinfo
+from functools import partial
 
 import streamlit as st
 
-from rmv_monitor import alerts, db, operators, ui
+from rmv_monitor import alerts, cache, db, operators, ui
 
 SEEN_DAYS = 30  # Auswahl beim Ausblenden: Betreiber der letzten 30 Tage
 CHECK_DAYS = 7  # Abgleich Zuordnung <-> gesehene Betreiber
@@ -23,6 +24,27 @@ def _show_flash() -> None:
         {"success": st.success, "error": st.error, "info": st.info}[msg[0]](msg[1])
 
 
+def seen_operators(conn: sqlite3.Connection, now: datetime, days: int) -> list[str]:
+    """operators.seen_operators über alle Abfahrten – aus dem Zwischenspeicher, je 10-Minuten-Stand einmal."""
+    at = cache.stand(now)
+    found = cache.memo(
+        cache.token(conn, at),
+        ("seen_operators", days),
+        lambda: tuple(
+            sorted(
+                cache.hourly_union(
+                    conn,
+                    "seen_operators",
+                    at - timedelta(days=days),
+                    at,
+                    partial(operators.seen_operators, conn),
+                )
+            )
+        ),
+    )
+    return list(found)
+
+
 def _hidden_section(conn: sqlite3.Connection, now: datetime, tz: tzinfo) -> None:
     st.subheader("Ausgeblendete Betreiber")
     st.caption(
@@ -32,7 +54,7 @@ def _hidden_section(conn: sqlite3.Connection, now: datetime, tz: tzinfo) -> None
         "Vergangenheit. Offene Alarme des Betreibers werden beim Ausblenden ohne OK-Meldung beendet."
     )
     hidden = operators.hidden(conn)
-    seen = [op for op in operators.seen_operators(conn, now - timedelta(days=SEEN_DAYS)) if op not in hidden]
+    seen = [op for op in seen_operators(conn, now, SEEN_DAYS) if op not in hidden]
     with st.form("hide_operator", clear_on_submit=True):
         c1, c2 = st.columns([3, 2])
         name = c1.selectbox(
@@ -123,7 +145,7 @@ def _itcs_section(conn: sqlite3.Connection, now: datetime) -> None:
 
 def _check(conn: sqlite3.Connection, now: datetime, view: operators.OperatorView) -> None:
     """Abgleich: gesehene Betreiber ohne Zuordnung und zugeordnete, die nie vorkamen (Schreibweise?)."""
-    seen = set(operators.seen_operators(conn, now - timedelta(days=CHECK_DAYS)))
+    seen = set(seen_operators(conn, now, CHECK_DAYS))
     missing = sorted(seen - set(view.systems) - view.hidden)
     unused = sorted(set(view.systems) - seen)
     if missing:

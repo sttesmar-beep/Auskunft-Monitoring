@@ -144,12 +144,20 @@ def render(
     """Reiter „Je Haltestelle“ und „Karte“; gibt die Reiter für „Letzte Messung“ und „Verwalten“ zurück."""
     st.header("Haltestellen")
     since, until = metrics.window(now, DAYS)
-    states = cache.trip_states(
-        conn, cache.token(conn, now), since, until, cfg.metrics.horizon_min, metrics.default_filter(conn)
-    )
+    tok = cache.token(conn, now)
     active = [e.hafas_id for e in entries if e.active and e.hafas_id]
-    coverage = {c.stop_id: c for c in metrics.stop_coverage(states, DAYS, active)}
-    last = {r.stop_id: r.run_ts for r in metrics.recent_runs(conn, now - timedelta(days=DAYS))}
+
+    def evaluate() -> tuple[dict[str, metrics.StopCoverage], dict[str, datetime]]:
+        h, ops = cfg.metrics.horizon_min, metrics.default_filter(conn)
+        states = cache.trip_states(conn, tok, since, until, h, ops)
+        return (
+            {c.stop_id: c for c in metrics.stop_coverage(states, DAYS, active)},
+            metrics.last_run_times(conn, now - timedelta(days=DAYS)),
+        )
+
+    # einmal je Datenstand (Haltestellen und ausgeblendete Betreiber gehören zum Datenstand)
+    found = cache.memo(tok, ("stops_page", since, until, cfg.metrics.horizon_min), evaluate)
+    coverage, last = dict(found[0]), dict(found[1])
     t_table, t_map, t_last, t_manage = st.tabs(["Je Haltestelle", "Karte", "Letzte Messung", "Verwalten"])
     with t_table:
         st.caption(

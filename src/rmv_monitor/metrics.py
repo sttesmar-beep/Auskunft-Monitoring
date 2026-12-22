@@ -16,6 +16,7 @@ import json
 import math
 import re
 import sqlite3
+import sys
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
@@ -30,7 +31,7 @@ from rmv_monitor.db import from_db_ts, to_db_ts
 UNKNOWN = "(unbekannt)"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # slots: viele hunderttausend Stück im Zwischenspeicher des Dashboards
 class TripState:
     trip_id: str
     from_stop: str
@@ -104,6 +105,129 @@ DIMENSIONS: dict[str, Callable[[TripState], str]] = {
 }
 
 
+# Je Fahrt (trip_id, from_stop, planned) und Betreiber nur Kleinst-/Höchstwerte: deshalb lässt sich das
+# Ergebnis aus Teilen (z. B. je Stunde der Messung) exakt zusammensetzen, wie in einer einzigen Abfrage
+# (merge_trips).
+# Der Betreiber gehört zur Gruppe, damit ein Filter auf Betreiber auch nachträglich genau wirkt.
+_TRIP_SQL = """
+    SELECT trip_id, from_stop, planned, operator,
+           MIN(stop_id), MAX(line), MAX(direction), MAX(cancelled),
+           MAX(CASE WHEN realtime IS NOT NULL AND cancelled = 0 THEN 1 ELSE 0 END),
+           MAX(CASE WHEN realtime IS NOT NULL AND cancelled = 0 THEN ABS(delay_min) END),
+           MIN(source)
+    FROM departures
+    WHERE run_ts >= ? AND run_ts < ? AND lead_min >= 0 AND lead_min <= ?
+      AND operator NOT IN (SELECT value FROM json_each(?))
+      AND (? IS NULL OR operator IN (SELECT value FROM json_each(?)))
+    GROUP BY trip_id, from_stop, planned, operator
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class TripPart:
+    """Teilergebnis von trip_states für einen Abschnitt der Messzeit, spaltenweise und mit geteilten Texten
+    (wenig Speicher). Spalten wie _TRIP_SQL; zusammensetzen mit merge_trips. `first`/`last`: kleinste und
+    größte Sollzeit (Text wie in der Datenbank) – welche Sollzeiten das Teil überhaupt betrifft."""
+
+    columns: tuple[tuple[Any, ...], ...]
+    first: str = ""
+    last: str = ""
+
+    def __len__(self) -> int:
+        return len(self.columns[0]) if self.columns else 0
+
+    def touches(self, lo: str, hi: str) -> bool:
+        """Enthält das Teil Fahrten mit lo <= Sollzeit < hi?"""
+        return bool(self.columns) and self.last >= lo and self.first < hi
+
+
+def trip_part(
+    conn: sqlite3.Connection, since: datetime, until: datetime, horizon_min: int, ops: OpFilter
+) -> TripPart:
+    """Fahrten (je Betreiber) aus Messungen mit since <= Messzeit < until."""
+    intern = sys.intern
+    rows = [
+        tuple(intern(v) if isinstance(v, str) else v for v in r)
+        for r in conn.execute(_TRIP_SQL, (to_db_ts(since), to_db_ts(until), horizon_min, *ops.params()))
+    ]
+    if not rows:
+        return TripPart(())
+    columns = tuple(zip(*rows, strict=True))
+    return TripPart(columns, min(columns[2]), max(columns[2]))
+
+
+def _low(a: Any, b: Any) -> Any:  # MIN wie SQL: leere Werte zählen nicht
+    return b if a is None else a if b is None or a <= b else b
+
+
+def _high(a: Any, b: Any) -> Any:  # MAX wie SQL
+    return b if a is None else a if b is None or a >= b else b
+
+
+def _trip_order(item: tuple[tuple[str, str, str], Any]) -> tuple[str, str, str]:
+    trip_id, from_stop, planned = item[0]
+    return (planned, trip_id, from_stop)  # wie ORDER BY planned, trip_id, from_stop
+
+
+def merge_part(
+    parts: Iterable[TripPart], ops: OpFilter, lo: str = "", hi: str = "\uffff"
+) -> tuple[list[TripState], bool]:
+    """Wie merge_trips, nur Fahrten mit lo <= Sollzeit < hi (Text wie in der Datenbank); zusätzlich, ob eine
+    Fahrt mehrere Betreiber hatte (dann wirkt ein Betreiberfilter nicht einfach auf das Ergebnis)."""
+    acc: dict[tuple[str, str, str], list[Any]] = {}
+    mixed = False
+    for part in parts:
+        if not part.touches(lo, hi):
+            continue
+        for trip_id, from_stop, planned, op, stop_id, line, direction, canc, rt, delay, source in zip(
+            *part.columns, strict=True
+        ):
+            if not (lo <= planned < hi and ops.keep(op)):
+                continue
+            key = (trip_id, from_stop, planned)
+            a = acc.get(key)
+            if a is None:
+                acc[key] = [stop_id, line, direction, op, canc, rt, delay, source]
+            else:
+                mixed = mixed or a[3] != op
+                a[0] = _low(a[0], stop_id)
+                a[1] = _high(a[1], line)
+                a[2] = _high(a[2], direction)
+                a[3] = _high(a[3], op)
+                a[4] = _high(a[4], canc)
+                a[5] = _high(a[5], rt)
+                a[6] = _high(a[6], delay)
+                a[7] = _low(a[7], source)
+    when: dict[str, datetime] = {}  # gleiche Sollzeit = ein gemeinsames Objekt
+    out = []
+    for (trip_id, from_stop, planned), a in sorted(acc.items(), key=_trip_order):
+        at = when.get(planned)
+        if at is None:
+            at = when[planned] = from_db_ts(planned)
+        out.append(
+            TripState(
+                trip_id=trip_id,
+                from_stop=from_stop,
+                planned=at,
+                stop_id=a[0],
+                line=a[1],
+                direction=a[2],
+                operator=a[3],
+                has_rt=bool(a[5]),
+                cancelled=bool(a[4]),
+                max_abs_delay=a[6],
+                source=a[7],
+            )
+        )
+    return out, mixed
+
+
+def merge_trips(parts: Iterable[TripPart], ops: OpFilter) -> list[TripState]:
+    """Teile zu Fahrten mit ihrem besten Zustand zusammensetzen – gleiches Ergebnis wie eine Abfrage über den
+    ganzen Zeitraum (Text-Reihenfolge wie SQLite: Unicode-Codepunkte = Bytes in UTF-8)."""
+    return merge_part(parts, ops)[0]
+
+
 def trip_states(
     conn: sqlite3.Connection,
     since: datetime,
@@ -111,7 +235,9 @@ def trip_states(
     horizon_min: int,
     ops: OpFilter | None = None,
 ) -> list[TripState]:
-    """Fahrten mit ihrem besten Zustand; ohne `ops` ohne ausgeblendete Betreiber."""
+    """Fahrten mit ihrem besten Zustand; ohne `ops` ohne ausgeblendete Betreiber. Eine Abfrage (am schnellsten
+    für einmalige Rechnungen, z. B. Alarme); das Dashboard setzt dasselbe Ergebnis aus Stunden zusammen
+    (trip_part/merge_part, Test prüft die Gleichheit)."""
     ops = default_filter(conn) if ops is None else ops
     rows = conn.execute(
         """
@@ -270,14 +396,36 @@ def rt_streaks(
     return out
 
 
+def line_pairs(
+    conn: sqlite3.Connection, since: datetime, until: datetime | None = None
+) -> set[tuple[str, str]]:
+    """(Linie, Betreiber), gemessen seit `since` (bis vor `until`)."""
+    end = to_db_ts(until) if until else "9999"  # Text-Obergrenze: Index bleibt nach oben begrenzt
+    rows = conn.execute(
+        "SELECT DISTINCT line, operator FROM departures WHERE run_ts >= ? AND run_ts < ?",
+        (to_db_ts(since), end),
+    )
+    return {(r[0], r[1]) for r in rows}
+
+
+def line_choices(pairs: Iterable[tuple[str, str]], ops: OpFilter) -> list[str]:
+    """Auswahl „Linie · Betreiber“ (sortiert) aus line_pairs, ohne ausgefilterte Betreiber."""
+    return sorted({line_label(line, op) for line, op in pairs if ops.keep(op)})
+
+
 def known_lines(conn: sqlite3.Connection, since: datetime) -> list[str]:
     """Linien (Schlüssel „Linie · Betreiber“), die seit `since` gemessen wurden – für die Auswahl."""
+    return line_choices(line_pairs(conn, since), default_filter(conn))
+
+
+def last_run_times(conn: sqlite3.Connection, since: datetime) -> dict[str, datetime]:
+    """Letzte Messung je Haltestelle seit `since` (wie die letzte Zeile aus recent_runs, aber ohne alle zu
+    laden)."""
     rows = conn.execute(
-        "SELECT DISTINCT line, operator FROM departures WHERE run_ts >= ? ORDER BY line, operator",
+        "SELECT stop_id, MAX(run_ts) FROM runs WHERE run_ts >= ? GROUP BY stop_id ORDER BY stop_id",
         (to_db_ts(since),),
-    ).fetchall()
-    ops = default_filter(conn)
-    return sorted({line_label(r["line"], r["operator"]) for r in rows if ops.keep(r["operator"])})
+    )
+    return {r[0]: from_db_ts(r[1]) for r in rows}
 
 
 @dataclass(frozen=True)

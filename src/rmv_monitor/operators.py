@@ -260,10 +260,14 @@ def as_text(rows: list[Assignment]) -> str:
     return "\n".join(f"{a.itcs}\t{'Ja' if a.rms else 'Nein'}\t{a.operator}" for a in rows)
 
 
-def seen_operators(conn: sqlite3.Connection, since: datetime) -> list[str]:
-    """Alle Betreiber, die seit `since` an einer Haltestelle vorkamen (alphabetisch, ohne leere)."""
+def seen_operators(conn: sqlite3.Connection, since: datetime, until: datetime | None = None) -> list[str]:
+    """Alle Betreiber, die seit `since` (bis vor `until`) an einer Haltestelle vorkamen (alphabetisch, ohne
+    leere)."""
+    # Obergrenze nur, wenn gesetzt: „? IS NULL OR run_ts < ?“ ließe SQLite bis zum Tabellenende lesen
+    end = to_db_ts(until) if until else "9999"
     rows = conn.execute(
-        "SELECT DISTINCT operator FROM departures WHERE run_ts >= ? AND operator != '' ORDER BY operator",
-        (to_db_ts(since),),
+        "SELECT DISTINCT operator FROM departures WHERE run_ts >= ? AND run_ts < ? AND operator != '' "
+        "ORDER BY operator",
+        (to_db_ts(since), end),
     )
     return [r[0] for r in rows]

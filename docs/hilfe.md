@@ -88,7 +88,9 @@ Namen werden nach zwei Zeilen gekürzt, der volle Name steht im Hinweis (Maus au
 **Automatisch aktualisieren** (Seitenleiste, Standard alle 2 min, auch 1 oder 5 min oder aus): Übersicht,
 Betreiber und ITCS werden neu berechnet, ohne dass sich Filter oder Seite ändern; oben „Stand HH:MM“. Neue
 Messungen kommen in Kennzahlen, Tabellen und Betreiber-/ITCS-Waben mit dem nächsten 10-Minuten-Stand an; Alarme
-und die Haltestellen-Wabe zeigen immer den neuesten Stand. Die
+und die Haltestellen-Wabe zeigen immer den neuesten Stand. Der erste Aufruf nach einem neuen Stand rechnet kurz
+(Abdeckung etwa 2 s), danach kommen Seiten aus dem Zwischenspeicher. Nach einem Neustart des Dashboards dauert der
+allererste Aufruf der Abdeckung einmalig etwa 10 s. Die
 Verwaltungsseiten aktualisieren sich nie selbst, damit Eingaben nicht verloren gehen. Für einen Bildschirm im Büro:
 Adresse mit `&monitor=1` (Seitenleiste eingeklappt, Aktualisierung immer an), siehe `docs/betrieb.md`.
 

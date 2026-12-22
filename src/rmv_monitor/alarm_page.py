@@ -15,11 +15,12 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from functools import partial
 from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import alerts, config, mailer, metrics, settings, stops, teams, ui
+from rmv_monitor import alerts, cache, config, mailer, metrics, settings, stops, teams, ui
 
 # --- Inhalt (ohne Streamlit, getestet) ---
 
@@ -716,7 +717,15 @@ def watched_lines(conn: sqlite3.Connection, eff: config.Config, now: datetime) -
                 rest = [x for x in current if x.line != w.line]
                 _save_watch(conn, rest, now, f"Linie {w.line} wird nicht mehr überwacht.")
                 st.rerun()
-        known = metrics.known_lines(conn, now - timedelta(days=7))
+        at = cache.stand(now)  # Auswahlliste: alle Abfahrten durchsuchen, einmal je 10-Minuten-Stand
+        pairs = cache.memo(
+            cache.token(conn, at),
+            ("line_pairs", 7),
+            lambda: cache.hourly_union(
+                conn, "line_pairs", at - timedelta(days=7), at, partial(metrics.line_pairs, conn)
+            ),
+        )
+        known = metrics.line_choices(pairs, metrics.default_filter(conn))
         options = sorted(set(known) | {w.line for w in current})
         if not options:
             st.caption("Noch keine Linien gemessen – Auswahl erscheint nach den ersten Messungen.")
