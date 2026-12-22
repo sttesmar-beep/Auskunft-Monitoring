@@ -20,7 +20,7 @@ import sys
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -476,13 +476,18 @@ class StopRun:
 
 
 def stop_runs(
-    conn: sqlite3.Connection, since: datetime, ops: OpFilter | None = None
+    conn: sqlite3.Connection,
+    since: datetime,
+    ops: OpFilter | None = None,
+    skip_lines: Iterable[str] = (),
 ) -> dict[str, list[StopRun]]:
     """Je abgefragter Haltestelle (stop_id) ihre Messungen seit `since`, älteste zuerst.
 
-    Abfahrten zählen ohne ausgeblendete Betreiber (bzw. nach `ops`); die Messung selbst bleibt.
+    Abfahrten zählen ohne ausgeblendete Betreiber (bzw. nach `ops`) und ohne die Linien `skip_lines`
+    („Linie · Betreiber“, z. B. bekannt ohne Echtzeit); die Messung selbst bleibt.
     """
     ops = default_filter(conn) if ops is None else ops
+    skip = json.dumps(sorted(skip_lines), ensure_ascii=False)
     rows = conn.execute(
         """
         SELECT r.id, r.stop_id, r.run_ts, r.ok, r.error,
@@ -493,11 +498,13 @@ def stop_runs(
         FROM runs r LEFT JOIN departures d ON d.run_id = r.id
              AND d.operator NOT IN (SELECT value FROM json_each(?))
              AND (? IS NULL OR d.operator IN (SELECT value FROM json_each(?)))
+             AND (CASE WHEN d.operator = '' THEN d.line ELSE d.line || ' · ' || d.operator END)
+                 NOT IN (SELECT value FROM json_each(?))
         WHERE r.run_ts >= ?
         GROUP BY r.id
         ORDER BY r.stop_id, r.run_ts, r.id
         """,
-        (*ops.params(), to_db_ts(since)),
+        (*ops.params(), skip, to_db_ts(since)),
     ).fetchall()
     out: dict[str, list[StopRun]] = defaultdict(list)
     for r in rows:
@@ -514,6 +521,48 @@ def stop_runs(
             )
         )
     return dict(out)
+
+
+@dataclass(frozen=True)
+class LineElsewhere:
+    """Linie an einer Haltestelle und dieselbe Linie (Nummer + Betreiber) an den anderen Haltestellen."""
+
+    key: str  # „Linie · Betreiber“
+    here: QuoteRow
+    elsewhere: QuoteRow
+
+
+def lines_elsewhere(states: Iterable[TripState], stop_id: str, since: datetime) -> list[LineElsewhere]:
+    """Je Linie an der abgefragten Haltestelle `stop_id` (Fahrten ab `since`): ihre Quote dort und an allen
+    anderen Haltestellen im ganzen Zeitraum der `states` – „noch nie Echtzeit“ oder „anderswo x %“."""
+    key_fn = DIMENSIONS["line"]
+    here: dict[str, list[TripState]] = defaultdict(list)
+    other: dict[str, list[TripState]] = defaultdict(list)
+    for s in states:
+        if s.stop_id == stop_id:
+            if s.planned >= since:
+                here[key_fn(s)].append(s)
+        else:
+            other[key_fn(s)].append(s)
+    return [
+        LineElsewhere(k, summarize(k, v), summarize(k, other.get(k, [])))
+        for k, v in sorted(here.items(), key=lambda kv: name_key(kv[0]))
+    ]
+
+
+def rt_in_gaps(
+    states: Iterable[TripState], operators: Iterable[str], lines: Iterable[tuple[str, str]]
+) -> dict[tuple[str, str], QuoteRow]:
+    """Quote je bekannter Lücke: Schlüssel (Betreiber, '') für ganze Betreiber, (Betreiber, Linie) für Linien;
+    Lücken ohne Fahrten fehlen."""
+    ops, pairs = set(operators), set(lines)
+    groups: dict[tuple[str, str], list[TripState]] = defaultdict(list)
+    for s in states:
+        if s.operator in ops:
+            groups[(s.operator, "")].append(s)
+        if (s.line, s.operator) in pairs:
+            groups[(s.operator, s.line)].append(s)
+    return {k: summarize(" ".join(k), v) for k, v in sorted(groups.items())}
 
 
 def counts_for_realtime(run: StopRun) -> bool:
@@ -754,6 +803,51 @@ def coverage_by(
             )
         )
     return out
+
+
+GAP_MAX_QUOTE = 0.2  # Lückenliste: Standard „geringe Echtzeit“ = höchstens 20 %
+
+
+@dataclass(frozen=True)
+class GapRow:
+    """Betreiber (line = "") oder Linie eines Betreibers ohne bzw. mit geringer Echtzeit (Lückenliste)."""
+
+    operator: str
+    line: str
+    coverage: CoverageRow
+
+
+def realtime_gaps(
+    states: Iterable[TripState], days: float, tz: ZoneInfo, max_quote: float = GAP_MAX_QUOTE
+) -> list[GapRow]:
+    """Betreiber und Linien (Nummer + Betreiber) mit Echtzeitquote höchstens `max_quote` (ohne Fahrten
+    ohne Ausfall: keine Aussage, fehlen). Linien eines Betreibers, der selbst in der Liste steht, kommen
+    ebenfalls vor (für Rückfragen je Linie). Sortiert: Betreiber, dann seine Linien (Telefonbuch)."""
+    items = list(states)
+    out: list[GapRow] = []
+    by_op = {r.key: r for r in operator_coverage(items, days, tz)}
+    by_line = coverage_by(items, days, tz, lambda s: (json.dumps([s.operator, s.line], ensure_ascii=False),))
+    lines: dict[str, list[GapRow]] = defaultdict(list)
+    for row in by_line:
+        op, line = json.loads(row.key)
+        q = row.quote.quote
+        if q is not None and q <= max_quote:
+            lines[op].append(GapRow(op, line, replace(row, key=line_label(line, op))))
+    for op in sorted(set(lines) | set(by_op), key=name_key):
+        found = by_op.get(op)
+        q = found.quote.quote if found else None
+        if found is not None and q is not None and q <= max_quote:
+            out.append(GapRow(op, "", found))
+        out.extend(sorted(lines.get(op, []), key=lambda g: name_key(g.line)))
+    return out
+
+
+def first_days(conn: sqlite3.Connection) -> dict[str, date]:
+    """Erster Tag mit Fahrten je Betreiber laut Tageswerten (bleiben nach dem Löschen alter Messdaten)."""
+    rows = conn.execute(
+        "SELECT operator, MIN(day) FROM daily_stats WHERE trips > 0 GROUP BY operator ORDER BY operator"
+    )
+    return {r[0]: date.fromisoformat(r[1]) for r in rows}
 
 
 def operator_coverage(states: Iterable[TripState], days: float, tz: ZoneInfo) -> list[CoverageRow]:

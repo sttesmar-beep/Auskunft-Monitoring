@@ -8,6 +8,7 @@ Per Mail gehen nur die Alarmarten aus `alerts.mail_kinds`; alle anderen stehen n
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import statistics
@@ -16,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
-from rmv_monitor import metrics
+from rmv_monitor import gaps, metrics
 from rmv_monitor.config import Config
 from rmv_monitor.db import from_db_ts, to_db_ts
 
@@ -31,6 +32,7 @@ KIND_LABELS = {
     "low_quote": "Quote niedrig",
     "never_rt": "Nie Echtzeit (Anbindung fehlt?)",
     "always_on_time": "Prognose immer = Soll",
+    "gap_rt": "Echtzeit neu da (bekannte Lücke)",
     "implausible": "Erfassung unplausibel",
     "slow_cycle": "Messrunde zu lang",
 }
@@ -44,6 +46,7 @@ OK_TEXTS = {
     "outage_line": "Echtzeit wieder da",
     "implausible": "Erfassung wieder plausibel",
     "slow_cycle": "Messrunde wieder im Takt",
+    "gap_rt": "wieder ohne Prognose",
 }
 
 
@@ -124,11 +127,47 @@ def evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
     return [f for f in findings if f.kind not in cfg.alerts.off_kinds]
 
 
+GAP_RT_MIN_TRIPS = 3  # „Echtzeit neu da“: so viele Fahrten mit Prognose in 24 h (einzelne Ausreißer nicht)
+KNOWN_HINT = "vermutlich keine Echtzeit-Anbindung – ggf. als bekannte Lücke markieren (Abdeckung → Lücken)"
+NOTE_MAX = 6  # so viele Linien je Aufzählung im Alarmtext, dann „+n weitere“
+
+
+def _short(items: list[str]) -> str:
+    rest = len(items) - NOTE_MAX
+    return ", ".join(items[:NOTE_MAX]) + (f" (+{rest} weitere)" if rest > 0 else "")
+
+
+def line_note(rows: list[metrics.LineElsewhere], known: gaps.GapSet, days: int) -> str:
+    """Zusatz zu „Keine Echtzeit an Haltestelle“: welche Linien noch nirgends eine Prognose hatten (eher
+    fehlende Anbindung als Ausfall) und welche anderswo Echtzeit haben (dort auffällig)."""
+    rows = [r for r in rows if r.here.eligible and not known.covers_label(r.key)]
+    never = [r.key for r in rows if r.elsewhere.with_rt == 0 and r.here.with_rt == 0]
+    other = [
+        f"{r.key} {_pct(r.elsewhere.quote)}" for r in rows if r.elsewhere.with_rt > 0 and r.here.with_rt == 0
+    ]
+    parts = []
+    if never:
+        parts.append(f"in {days} Tagen nirgends mit Echtzeit: {_short(never)}")
+    if other:
+        parts.append(f"anderswo mit Echtzeit: {_short(other)}")
+    if never and not other:
+        parts.append(KNOWN_HINT)
+    return "; ".join(parts)
+
+
 def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Finding]:
     a = cfg.alerts
     h = cfg.metrics.horizon_min
     findings: list[Finding] = []
     active = _active_since(conn)
+    known = gaps.load(conn)
+    since_nrt = now - timedelta(days=a.never_rt_days)
+    lazy: list[list[metrics.TripState]] = []
+
+    def states_nrt() -> list[metrics.TripState]:  # Fahrten des „Nie Echtzeit“-Zeitraums, nur einmal lesen
+        if not lazy:
+            lazy.append(metrics.trip_states(conn, since_nrt, now, h))
+        return lazy[0]
 
     # Erfassung: letzte N Läufe einer Haltestelle alle fehlgeschlagen (z. B. 403/Timeout von rmv.de).
     # Nur abgefragte Haltestellen – sonst käme der beim Deaktivieren still beendete Alarm sofort zurück.
@@ -153,7 +192,14 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
     # Haltestelle: seit mindestens M Minuten Abfahrten, aber keine einzige Prognose.
     # Fehlgeschlagene Messungen und Tafeln nur mit Ausfällen zählen weder dafür noch dagegen;
     # die letzte aussagekräftige Messung muss aber jünger als M Minuten sein.
-    stop_runs = metrics.stop_runs(conn, now - timedelta(days=1))
+    # Bekannte Lücken zählen hier nicht mit (eine Haltestelle nur mit ihnen bleibt ohne Aussage)
+    base = metrics.default_filter(conn)
+    stop_runs = metrics.stop_runs(
+        conn,
+        now - timedelta(days=1),
+        metrics.OpFilter(exclude=base.exclude | known.operators, include=base.include),
+        known.line_labels(),
+    )
     streaks = {
         stop.id: [r for r in stop_runs.get(stop.id, []) if metrics.counts_for_realtime(r)]
         for stop in cfg.stops  # nur abgefragte Haltestellen, sonst Dauer-Alarm nach dem Entfernen
@@ -181,6 +227,9 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
                         Finding(key, "no_rt_stop", f"{stop.name} ({stop.id})", held(active[key], [stop.id]))
                     )
                 continue
+            note = line_note(
+                metrics.lines_elsewhere(states_nrt(), stop.id, streak[0].run_ts), known, a.never_rt_days
+            )
             findings.append(
                 Finding(
                     key=f"no_rt_stop:{stop.id}",
@@ -189,6 +238,7 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
                     detail=(
                         f"seit {streak[0].run_ts.astimezone(cfg.tz):%d.%m. %H:%M} keine einzige Prognose "
                         f"({len(streak)} Messungen, {sum(r.departures for r in streak)} Abfahrten)"
+                        + (f" – {note}" if note else "")
                     ),
                 )
             )
@@ -241,14 +291,15 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
             )
         )
 
-    # Hinweis: Linie nie mit Echtzeit – nur für Linien, die schon seit Beginn des Zeitraums beobachtet werden
-    since_nrt = now - timedelta(days=a.never_rt_days)
-    states = metrics.trip_states(conn, since_nrt, now, h)
+    # Hinweis: Linie nie mit Echtzeit – nur für Linien, die schon seit Beginn des Zeitraums beobachtet werden;
+    # bekannte Lücken nicht
+    states = states_nrt()
     seen = metrics.first_seen(states, "line")
     for row in metrics.quote_by(states, "line"):
         first = seen.get(row.key)
         if (
-            row.eligible >= a.never_rt_min_trips
+            not known.covers_label(row.key)
+            and row.eligible >= a.never_rt_min_trips
             and row.with_rt == 0
             and first is not None
             and metrics.observed_whole_period(first, since_nrt)
@@ -264,6 +315,28 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
                     ),
                 )
             )
+
+    # Bekannte Lücke zeigt doch Prognosen (letzte 24 h): Markierung prüfen
+    if known:
+        day = now - timedelta(days=1)
+        if since_nrt <= day:
+            recent = [s for s in states if s.planned >= day]
+        else:  # „Nie Echtzeit“-Zeitraum kürzer als ein Tag
+            recent = metrics.trip_states(conn, day, now, h)
+        for (op, line), row in metrics.rt_in_gaps(recent, known.operators, known.lines).items():
+            if row.with_rt >= GAP_RT_MIN_TRIPS:
+                g = gaps.Gap(op, line, "", "")
+                findings.append(
+                    Finding(
+                        key=gap_key(op, line),
+                        kind="gap_rt",
+                        subject=g.label,
+                        detail=(
+                            f"{row.with_rt} von {row.eligible} Fahrten mit Prognose in 24 h – als „bekannt "
+                            "ohne Echtzeit“ markiert; Markierung prüfen (Abdeckung → Lücken)"
+                        ),
+                    )
+                )
 
     # Optional: Prognose dauerhaft = Sollzeit (ebenfalls nur bei Beobachtung über den ganzen Zeitraum)
     if a.always_on_time_days > 0:
@@ -382,16 +455,24 @@ def _outage(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findin
     return out
 
 
+def gap_key(operator: str, line: str) -> str:
+    return f"gap_rt:{json.dumps([operator, line], ensure_ascii=False)}"
+
+
 def end_unwatched(conn: sqlite3.Connection, cfg: Config, now: datetime) -> int:
-    """Linien-Alarme still beenden: frühere (vor den überwachten Linien) und nicht mehr überwachte."""
+    """Still beenden: Linien-Alarme von früher (vor den überwachten Linien) und nicht mehr überwachter Linien,
+    „Echtzeit neu da“ für Lücken, die nicht mehr als bekannt markiert sind."""
     watched = {w.line for w in cfg.alerts.watched_lines}
     keys = [r["key"] for r in active_alerts(conn)]
+    marked = {gap_key(g.operator, g.line) for g in gaps.listing(conn)}
     with conn:
         n = end_silently(
             conn, [k for k in keys if k.startswith("outage:line:")], now, "Linie nicht überwacht"
         )
         gone = [k for k in keys if k.startswith("outage_line:") and k.split(":", 1)[1] not in watched]
-        return n + end_silently(conn, gone, now, "Linie nicht mehr überwacht")
+        n += end_silently(conn, gone, now, "Linie nicht mehr überwacht")
+        unmarked = [k for k in keys if k.startswith("gap_rt:") and k not in marked]
+        return n + end_silently(conn, unmarked, now, "nicht mehr als bekannte Lücke markiert")
 
 
 def _minutes_apart(a: datetime, b: datetime) -> float:

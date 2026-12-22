@@ -42,6 +42,7 @@ _CONFIG_QUERIES = {
     "operator_itcs": "SELECT * FROM operator_itcs ORDER BY 1, 2, 3",
     "gtfs_agency_map": "SELECT * FROM gtfs_agency_map ORDER BY 1, 2",
     "gtfs_meta": "SELECT * FROM gtfs_meta ORDER BY 1, 2",
+    "known_gaps": "SELECT * FROM known_gaps ORDER BY 1, 2",
 }
 
 

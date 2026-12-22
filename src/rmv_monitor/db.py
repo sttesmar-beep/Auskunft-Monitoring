@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -194,6 +194,17 @@ _MIGRATIONS: dict[int, str] = {
     #     Seitenaufruf einen Hilfsindex über alle Abfahrten (Übersicht/Haltestellen je 1–5 s).
     12: """
     CREATE INDEX departures_run ON departures(run_id);
+    """,
+    # 13: „bekannt ohne Echtzeit“ (gaps.py): Betreiber (line = '') oder Linie eines Betreibers. Kein Alarm
+    #     „Keine Echtzeit an Haltestelle“/„Nie Echtzeit“ dafür, zählt aber weiter in allen Quoten.
+    13: """
+    CREATE TABLE known_gaps (
+        operator    TEXT NOT NULL,
+        line        TEXT NOT NULL,
+        note        TEXT NOT NULL,
+        created_ts  TEXT NOT NULL,
+        PRIMARY KEY (operator, line)
+    );
     """,
 }
 

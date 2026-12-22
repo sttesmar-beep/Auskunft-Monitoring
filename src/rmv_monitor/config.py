@@ -42,6 +42,7 @@ ALERT_KINDS = (
     "low_quote",
     "never_rt",
     "always_on_time",
+    "gap_rt",
     "implausible",
     "slow_cycle",
 )

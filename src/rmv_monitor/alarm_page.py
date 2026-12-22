@@ -135,6 +135,11 @@ GROUPS: tuple[Group, ...] = (
                 "statt echter Fahrzeugortung aus.",
                 ("alerts.always_on_time_days", "alerts.always_on_time_min_trips"),
             ),
+            Card(
+                "gap_rt",
+                "Ein Betreiber oder eine Linie, die als „bekannt ohne Echtzeit“ markiert ist, zeigt doch "
+                "Prognosen – Markierung prüfen (Abdeckung → Lücken).",
+            ),
         ),
         folded=True,
     ),
@@ -239,6 +244,10 @@ _RULES: dict[str, Callable[[dict[str, Any], int], str]] = {
         f"**{v['alerts.always_on_time_min_trips']} Fahrten** mit Prognose genau 0 min Abweichung hatten "
         "(ebenfalls erst nach so langer Beobachtung)."
     ),
+    "gap_rt": lambda _v, _i: (
+        f"Hinweis je bekannter Lücke, wenn in den letzten **24 h** mindestens "
+        f"**{alerts.GAP_RT_MIN_TRIPS} Fahrten** eine Prognose hatten."
+    ),
 }
 
 
@@ -253,7 +262,7 @@ def is_active(kind: str, values: dict[str, Any], off_kinds: tuple[str, ...] | li
     return kind not in off_kinds and (zero is None or values[zero] > 0)
 
 
-_WHEN = {
+_WHEN: dict[str, Callable[[config.AlertConfig], str]] = {
     "no_rt_all": lambda a: f"nach {a.no_rt_all_minutes} min",
     "no_rt_stop": lambda a: f"nach {a.no_rt_stop_minutes} min",
     "outage": lambda a: f"nach {a.outage_window_min} min",
@@ -263,6 +272,7 @@ _WHEN = {
     "low_quote": lambda a: f"unter {_p(a.low_quote_threshold)}",
     "never_rt": lambda a: f"{a.never_rt_days} Tage ohne Prognose",
     "always_on_time": lambda a: f"{a.always_on_time_days} Tage nur Sollzeit",
+    "gap_rt": lambda _a: f"ab {alerts.GAP_RT_MIN_TRIPS} Fahrten mit Prognose in 24 h",
 }
 
 

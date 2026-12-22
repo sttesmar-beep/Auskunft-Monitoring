@@ -19,12 +19,13 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Alarm | Bedeutung |
 |---|---|
 | Erfassung gestört | Eine abgefragte Haltestelle ließ sich N-mal in Folge nicht abrufen (z. B. rmv.de blockt, Layout geändert); deaktivierte/gelöschte Haltestellen zählen nicht |
-| Keine Echtzeit an Haltestelle | Seit mindestens 15 min (`alerts.no_rt_stop_minutes`) Abfahrten auf der Tafel, aber **keine einzige** Prognose (ganze Tafel; fehlgeschlagene Messungen zählen nicht, die letzte gültige Messung muss jünger als 15 min sein). Bei 10-min-Takt meldet sich der Alarm also nach etwa 20 min |
+| Keine Echtzeit an Haltestelle | Seit mindestens 15 min (`alerts.no_rt_stop_minutes`) Abfahrten auf der Tafel, aber **keine einzige** Prognose (ganze Tafel; fehlgeschlagene Messungen zählen nicht, die letzte gültige Messung muss jünger als 15 min sein). Bei 10-min-Takt meldet sich der Alarm also nach etwa 20 min. Der Text nennt die Linien, die **nirgends** (an keiner Haltestelle, in den letzten 3 Tagen = `alerts.never_rt_days`) eine Prognose hatten – eher fehlende Anbindung als Störung –, und die, die **anderswo** Echtzeit haben (mit Quote; dort auffällig). Linien/Betreiber „bekannt ohne Echtzeit“ zählen für diesen Alarm nicht mit (Haltestelle nur mit ihnen: kein Alarm) |
 | Keine Echtzeit an allen Haltestellen | Seit mindestens 15 min (`alerts.no_rt_all_minutes`) an **allen** aktiven Haltestellen (mind. 2) keine Prognose – Echtzeitsystem im Hintergrund prüfen. Unabhängig vom Alarm je Haltestelle abschaltbar (0 = aus) |
 | Ausfall Echtzeit Betreiber | Ein Betreiber hatte **an allen Haltestellen zusammen** seit mindestens 30 min (`alerts.outage_window_min`) keine Prognose, bei mindestens 3 Fahrten (`alerts.outage_min_trips`), obwohl er sonst ≥ 80 % Quote hat (7 Tage). Liefert er an einer Haltestelle noch Prognosen, gibt es keinen Alarm |
 | Ausfall Echtzeit Linie | Nur für **überwachte Linien** (Dashboard: „Überwachte Linien“). Je Linie einstellbar: Minuten ohne Prognose (Standard 30), mindestens Fahrten (2), per Mail / per Teams, Überwachungszeit (z. B. 05:00–22:00; sonst ganztags). Ohne Eintrag gibt es keine Linien-Alarme |
 | Quote niedrig | Gesamtquote der letzten 60 min unter einer Schwelle – **standardmäßig aus** (`low_quote_threshold = 0`) |
-| Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich. Erst wenn die Linie schon am ersten Tag des Zeitraums gemessen wurde (neue Haltestellen/Linien also frühestens nach gut 2 Tagen); der Text nennt den tatsächlichen Beginn |
+| Nie Echtzeit | Linie seit 3 Tagen ohne jede Prognose – Anbindung fehlt vermutlich. Erst wenn die Linie schon am ersten Tag des Zeitraums gemessen wurde (neue Haltestellen/Linien also frühestens nach gut 2 Tagen); der Text nennt den tatsächlichen Beginn. Nicht für „bekannt ohne Echtzeit“ |
+| Echtzeit neu da (bekannte Lücke) | Ein als „bekannt ohne Echtzeit“ markierter Betreiber bzw. eine markierte Linie hatte in den letzten 24 h mindestens 3 Fahrten mit Prognose – Markierung prüfen und ggf. entfernen (Abdeckung → Lücken). Endet still, wenn die Markierung entfernt wird; standardmäßig nicht per Mail |
 | Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit (ebenfalls erst nach so langer Beobachtung) |
 | Erfassung unplausibel | Die letzten 3 Messungen einer Haltestelle (`alerts.implausible_runs`) kamen nur über den Ersatzweg (Text der Seite statt Datenabruf) **oder** hatten jeweils weniger als 30 % (`alerts.implausible_min_share`) der Abfahrten, die zu dieser Uhrzeit (± 1 h) in den letzten 7 Tagen üblich waren (mind. 5 Vergleichsmessungen). Meist hat rmv.de die Auskunft geändert – die Zahlen sind dann nicht verlässlich |
 | Messrunde zu lang | Eine Messrunde (letzte Messdauer je Haltestelle + Pausen) dauert mehr als 80 % des Messtakts (`alerts.slow_cycle_share`) – Takt verlängern oder Haltestellen reduzieren, sonst fallen Messungen aus |
@@ -197,6 +198,18 @@ Zeitraum liegen – die Seite zeigt, was mit den heutigen Haltestellen gemessen 
      prüfen, Haken setzen → „Tauschen“: die neue Haltestelle wird angelegt und die alte **deaktiviert** (nicht
      gelöscht; Verlauf bleibt, unter „Haltestellen“ → „Verwalten“ wieder aktivierbar). Gibt es den Namen schon,
      passiert nichts – die alte bleibt aktiv.
+
+  In 4 und 5 zeigt **„Echtzeit bisher“** die Quote der Betreiber, die der Vorschlag bringt, an den bisherigen
+  Haltestellen: „unbekannt (nie gemessen)“, „bekannt ohne Echtzeit“ oder z. B. „Lust 17 %“. Bringt ein
+  Vorschlag nur Betreiber mit 0 %, misst die neue Haltestelle vermutlich nur eine Lücke.
+- **Lücken:** alle Betreiber und Linien (Liniennummer + Betreiber) mit höchstens 20 % Echtzeit im Zeitraum
+  (Schieberegler), mit Haltestellen, Fahrten je Tag, „Betreiber gemessen seit“ (aus den Tageswerten) und
+  „zuletzt gesehen“; Knopf **„Lückenliste als CSV (Excel)“** zum Weitergeben an Betreiber oder Leitstelle.
+  Zeilen anklicken → Notiz (z. B. Ansprechpartner) → **„Markieren“**: Status **„bekannt ohne Echtzeit“**. Dann
+  kein Alarm „Keine Echtzeit an Haltestelle“ (diese Fahrten zählen dort nicht mit) und kein „Nie Echtzeit“
+  mehr; in **allen Quoten zählen sie weiter** (anders als ausgeblendete Betreiber). Kommt später doch
+  Echtzeit, meldet der Hinweis „Echtzeit neu da“. Markierungen unten im Aufklapper „Markiert als …“ wieder
+  entfernen; jede Änderung steht im Änderungsprotokoll.
 
   Alle Auswertungsseiten rechnen mit dem Stand der letzten vollen 10 Minuten (wie der Messtakt; oben „Stand
   HH:MM“) und merken sich das Ergebnis: Seitenwechsel und erneute Aufrufe dauern dann unter einer Sekunde, nur

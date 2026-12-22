@@ -36,7 +36,7 @@ def test_index_on_old_database(tmp_path: Path) -> None:
     old.close()
     with db.opened(path) as c:
         names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-        assert "departures_run" in names and c.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert "departures_run" in names and c.execute("PRAGMA user_version").fetchone()[0] >= 12
 
 
 @pytest.mark.parametrize(

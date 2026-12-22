@@ -124,6 +124,7 @@ def test_page(cfg: Config, conn: sqlite3.Connection) -> None:
     assert [t.label for t in at.tabs] == [
         "RMV-Gebiet",
         "Optimieren",
+        "Lücken",
         "Betreiber",
         "ITCS",
         "Nie gemessen (1)",

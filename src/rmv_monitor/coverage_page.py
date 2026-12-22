@@ -4,11 +4,15 @@ Zahlen aus metrics.py (operator_coverage, coverage_by, stop_coverage, feed_cover
 zeigt nur. Reiter „RMV-Gebiet“: Abdeckungsquote gegen den Soll-Fahrplan (gtfs.py, `rmv-monitor fahrplan`).
 Reiter „Optimieren“: wo eine weitere Haltestelle hilft, welche Haltestellen nichts Eigenes beitragen (auch
 gemeinsam), welche unverzichtbar sind, welche neue Haltestelle die meisten nicht gesehenen Linien bringt
-(metrics.suggest_stops) und Tauschpaare daraus. Alle Tabellen lassen sich (Streamlit) als CSV herunterladen.
+(metrics.suggest_stops) und Tauschpaare daraus, je mit der bisherigen Echtzeitquote der Betreiber.
+Reiter „Lücken“: Betreiber/Linien ohne oder mit geringer Echtzeit zum Weitergeben (CSV) und „bekannt ohne
+Echtzeit“ markieren (gaps.py). Alle Tabellen lassen sich (Streamlit) als CSV herunterladen.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sqlite3
 import zlib
@@ -19,7 +23,7 @@ from typing import Any
 
 import streamlit as st
 
-from rmv_monitor import cache, config, db, gtfs, metrics, operators, stops, ui
+from rmv_monitor import cache, config, db, gaps, gtfs, metrics, operators, stops, ui
 
 THIN = "dünn"
 OK = "ok"
@@ -286,8 +290,10 @@ def render(
             "„Betreiber & ITCS verwalten“ einfügen."
         )
 
-    t_area, t_opt, t_ops, t_itcs, t_unseen = st.tabs(
-        ["RMV-Gebiet", "Optimieren", "Betreiber", "ITCS", f"Nie gemessen ({len(unseen)})"]
+    known = gaps.load(conn)
+    hint = rt_hinter(feed, op_cov, known)
+    t_area, t_opt, t_gaps, t_ops, t_itcs, t_unseen = st.tabs(
+        ["RMV-Gebiet", "Optimieren", "Lücken", "Betreiber", "ITCS", f"Nie gemessen ({len(unseen)})"]
     )
     with t_area:
         feed_section(conn, feed, now, cfg.tz)
@@ -315,6 +321,21 @@ def render(
             conn,
             {e.hafas_id: e.rowid for e in entries if e.hafas_id},
             datetime.now(cfg.tz),  # Anlegen/Tauschen: echte Uhrzeit, nicht der Stand der Seite
+            hint,
+        )
+    with t_gaps:
+        gaps_section(
+            conn,
+            lambda max_quote: cache.memo(
+                tok,
+                ("gaps", *base, str(cfg.tz), max_quote),
+                lambda: metrics.realtime_gaps(states, days, cfg.tz, max_quote),
+            ),
+            names,
+            metrics.first_days(conn),
+            known,
+            cfg.tz,
+            datetime.now(cfg.tz),
         )
     with t_ops:
         ui.table(op_tab, _QUOTE_COL)
@@ -442,11 +463,11 @@ def suggest_goals(
     ops_by = {r.key: r for r in op_cov}
     itcs_by = {r.key: r for r in itcs_cov}
     targets: dict[tuple[str, str], tuple[str, ...]] = {}
-    gaps: dict[str, metrics.Gap] = {}
+    gap_map: dict[str, metrics.Gap] = {}
 
     def add_gap(key: str, row: metrics.CoverageRow | None, rms: bool) -> None:
-        if key not in gaps and (row is None or row.thin(min_stops, min_per_day)):
-            gaps[key] = metrics.Gap(len(row.stops) if row else 0, row.per_day if row else 0.0, rms)
+        if key not in gap_map and (row is None or row.thin(min_stops, min_per_day)):
+            gap_map[key] = metrics.Gap(len(row.stops) if row else 0, row.per_day if row else 0.0, rms)
 
     for ln in feed.cov.lines:
         found = feed.line_ops.get((ln.agency, ln.line)) or ({ln.operator} if ln.operator else set())
@@ -460,10 +481,58 @@ def suggest_goals(
                 add_gap(ITCS_PREFIX + itcs, itcs_by.get(itcs), view.rms.get(itcs, False))
         if keys:
             targets[(ln.agency, ln.line)] = tuple(dict.fromkeys(keys))
-    return metrics.SuggestGoals(targets, gaps, min_stops, min_per_day)
+    return metrics.SuggestGoals(targets, gap_map, min_stops, min_per_day)
 
 
-def suggestion_rows(sugg: list[metrics.StopSuggestion]) -> list[dict[str, Any]]:
+RT_UNKNOWN = "unbekannt (nie gemessen)"
+RT_KNOWN = "bekannt ohne Echtzeit"
+RT_NO_OPERATOR = "unbekannt (Betreiber nicht zugeordnet)"
+Hint = Callable[[metrics.StopSuggestion], str]
+
+
+def rt_hint(
+    s: metrics.StopSuggestion,
+    line_ops: dict[tuple[str, str], frozenset[str]],
+    quotes: dict[str, metrics.QuoteRow],
+    known: gaps.GapSet,
+) -> str:
+    """Bisherige Echtzeitquote der Betreiber, die ein Vorschlag bringt (Ziele und Betreiber seiner neuen
+    Linien): „Lust 17 %, Müller unbekannt (nie gemessen)“. Bringt er nur Betreiber ohne Echtzeit, misst die
+    neue Haltestelle vermutlich nur Lücken."""
+    ops = [t for t in (*s.new_targets, *s.thin_targets) if not t.startswith(ITCS_PREFIX)]
+    for line in s.new_lines:
+        ops.extend(sorted(line_ops.get(line, ()), key=metrics.name_key))
+    parts = []
+    for op in dict.fromkeys(ops):
+        if op in known.operators:
+            parts.append(f"{op} {RT_KNOWN}")
+        elif op in quotes and quotes[op].quote is not None:
+            parts.append(f"{op} {_pct_text(quotes[op].quote)}")
+        else:
+            parts.append(f"{op} {RT_UNKNOWN}")
+    if not parts:
+        return RT_NO_OPERATOR if s.new_lines else "–"
+    return _join(parts, 4)
+
+
+def _pct_text(value: float | None) -> str:
+    return "–" if value is None else f"{value * 100:.0f} %"
+
+
+def rt_hinter(feed: FeedData | None, op_cov: list[metrics.CoverageRow], known: gaps.GapSet) -> Hint | None:
+    """rt_hint mit den Daten der Seite; Betreiber je Fahrplan-Linie wie in suggest_goals."""
+    if feed is None:
+        return None
+    line_ops = {
+        (ln.agency, ln.line): feed.line_ops.get((ln.agency, ln.line))
+        or (frozenset({ln.operator}) if ln.operator else frozenset())
+        for ln in feed.cov.lines
+    }
+    quotes = {r.key: r.quote for r in op_cov}
+    return lambda s: rt_hint(s, line_ops, quotes, known)
+
+
+def suggestion_rows(sugg: list[metrics.StopSuggestion], hint: Hint | None = None) -> list[dict[str, Any]]:
     """Vorschläge neuer Haltestellen (Reihenfolge wie berechnet: jeder bringt etwas dazu)."""
     return [
         {
@@ -472,6 +541,7 @@ def suggestion_rows(sugg: list[metrics.StopSuggestion]) -> list[dict[str, Any]]:
             "Kreis": gtfs.DISTRICTS.get(s.district, s.district),
             "erstmals gemessen": _join(s.new_targets, 4) or "–",
             "stärkt (dünn)": _join(s.thin_targets, 4) or "–",
+            **({"Echtzeit bisher": hint(s)} if hint else {}),
             "neue Linien": len(s.new_lines),
             "Linien": _join([f"{line} ({agency})" for agency, line in s.new_lines], 6),
             "Abfahrten/Tag dieser Linien": s.departures,
@@ -493,7 +563,11 @@ def gain_text(s: metrics.StopSuggestion) -> str:
 
 
 def swap_rows(
-    spare: list[str], sugg: list[metrics.StopSuggestion], durations: dict[str, float], ids: list[str]
+    spare: list[str],
+    sugg: list[metrics.StopSuggestion],
+    durations: dict[str, float],
+    ids: list[str],
+    hint: Hint | None = None,
 ) -> list[dict[str, Any]]:
     """Tauschpaare: gemeinsam weglassbare Haltestelle (längste Messdauer zuerst) gegen den nächsten Vorschlag.
     `spare`: Namen, `ids`: zugehörige HAFAS-IDs (für die Messdauer)."""
@@ -505,6 +579,7 @@ def swap_rows(
             "dafür neu": s.name,
             "Kreis": gtfs.DISTRICTS.get(s.district, s.district),
             "gewinnt": gain_text(s),
+            **({"Echtzeit bisher": hint(s)} if hint else {}),
         }
         for name, sid, s in zip(spare, ids, sugg, strict=False)
     ]
@@ -527,6 +602,7 @@ def _swap(
     conn: sqlite3.Connection | None = None,
     rowids: dict[str, int] | None = None,
     now: datetime | None = None,
+    hint: Hint | None = None,
 ) -> None:
     """Abschnitte 4 und 5; `remember(key, compute)`: Zwischenspeicher der Seite (cache.memo).
     Mit `conn`, `rowids` (HAFAS-ID → Haltestelle) und `now`: Zeile anklicken → anlegen bzw. tauschen."""
@@ -571,7 +647,7 @@ def _swap(
     round_ = st.session_state.get(_ROUND_KEY, 0)  # neuer Schlüssel nach jeder Aktion: Auswahl aufheben
     can_write = conn is not None and now is not None
     event = ui.table(
-        suggestion_rows(sugg),
+        suggestion_rows(sugg, hint),
         **_selectable(can_write, f"cov_sugg_sel_{round_}"),
     )
     picked = _selected(event, len(sugg))
@@ -584,7 +660,9 @@ def _swap(
         "dünne (Schwelle oben auf der Seite), die einen Messpunkt dazubekommen – jeweils rms-RBL zuerst –, "
         "dann neue Linien. Schrittweise: jede Zeile zählt nur, was die Zeilen darüber nicht schon bringen "
         "(ein dünner Betreiber zählt, bis er mit den Abfahrten laut Fahrplan die Schwelle erreicht). "
-        "Abfahrten = der neuen Linien im ganzen Gebiet. Der Name stammt aus dem Fahrplan und muss nicht "
+        "Abfahrten = der neuen Linien im ganzen Gebiet. „Echtzeit bisher“: Quote der Betreiber an den "
+        "bisherigen Haltestellen – „unbekannt“ heißt noch nie gemessen, 0 % heißt: die neue Haltestelle "
+        "misst vermutlich nur eine Lücke (Reiter „Lücken“). Der Name stammt aus dem Fahrplan und muss nicht "
         "genau dem Vorschlag der RMV-Auskunft entsprechen – vor dem Anlegen dort nachsehen. Ausgeblendete "
         "Betreiber und „nicht zählen“ sind nicht dabei."
     )
@@ -593,7 +671,7 @@ def _swap(
         f"({min(len(spare), len(sugg))})"
     )
     if spare:
-        pairs = swap_rows(spare, sugg, durations, spare_ids)
+        pairs = swap_rows(spare, sugg, durations, spare_ids, hint)
         event = ui.table(
             pairs,
             **_selectable(can_write, f"cov_swap_sel_{round_}"),
@@ -610,6 +688,170 @@ def _swap(
         )
     else:
         st.caption("Keine Haltestelle ist ohne Verlust weglassbar – neue Haltestellen nur zusätzlich.")
+
+
+GAP_ALL = "alle"
+GAP_OPEN = "nur offene"
+GAP_KNOWN = "nur bekannte"
+_GAP_MSG = "cov_gap_msg"
+
+
+def gap_rows(
+    found: list[metrics.GapRow],
+    names: dict[str, str],
+    first: dict[str, Any],
+    known: gaps.GapSet,
+    tz: Any,
+    notes: dict[tuple[str, str], str] | None = None,
+) -> list[dict[str, Any]]:
+    """Lückenliste zum Weitergeben: je Betreiber bzw. Linie Quote, Fahrten/Tag, Haltestellen, seit wann."""
+    notes = notes or {}
+    rows = []
+    for g in found:
+        c = g.coverage
+        is_known = known.covers(g.line, g.operator) if g.line else g.operator in known.operators
+        since = first.get(g.operator)
+        rows.append(
+            {
+                "Art": "Linie" if g.line else "Betreiber",
+                "Betreiber": g.operator,
+                "Linie": g.line or "(alle)",
+                "Status": RT_KNOWN if is_known else "offen",
+                "Echtzeitquote %": _pct(c.quote),
+                "Fahrten mit Echtzeit": c.quote.with_rt,
+                "Fahrten/Tag": round(c.per_day, 1),
+                "Haltestellen": len(c.stops),
+                "an Haltestellen": _join([names.get(sid) or sid for sid in c.stops], 6),
+                "Betreiber gemessen seit": since.strftime("%d.%m.%Y") if since else "–",
+                "zuletzt gesehen": c.last_seen.astimezone(tz).strftime("%d.%m.%Y %H:%M")
+                if c.last_seen
+                else "–",
+                "Notiz": notes.get((g.operator, g.line), notes.get((g.operator, ""), "")) if is_known else "",
+            }
+        )
+    return rows
+
+
+def _csv_cell(value: Any) -> Any:
+    if isinstance(value, float):
+        return str(value).replace(".", ",")
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value  # Excel: Text, keine Formel (Namen kommen aus der Auskunft)
+    return value
+
+
+def csv_bytes(rows: list[dict[str, Any]]) -> bytes:
+    """CSV für Excel (Semikolon, Komma als Dezimaltrennzeichen, UTF-8 mit BOM, keine Formeln)."""
+    out = io.StringIO()
+    if rows:
+        w = csv.DictWriter(out, fieldnames=list(rows[0]), delimiter=";", lineterminator="\r\n")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: _csv_cell(v) for k, v in r.items()})
+    return ("\ufeff" + out.getvalue()).encode("utf-8")
+
+
+def gaps_section(
+    conn: sqlite3.Connection,
+    compute: Callable[[float], list[metrics.GapRow]],
+    names: dict[str, str],
+    first: dict[str, Any],
+    known: gaps.GapSet,
+    tz: Any,
+    now: datetime,
+) -> None:
+    """Reiter „Lücken“: Liste + CSV, markieren als „bekannt ohne Echtzeit“ und Markierung entfernen."""
+    msg = st.session_state.pop(_GAP_MSG, None)
+    if msg:
+        st.success(msg)
+    c1, c2 = st.columns([2, 3], vertical_alignment="bottom")
+    limit = c1.slider(
+        "Echtzeitquote höchstens %", 0, 100, int(metrics.GAP_MAX_QUOTE * 100), 5, key="cov_gap_max"
+    )
+    show = c2.radio("Zeigen", [GAP_ALL, GAP_OPEN, GAP_KNOWN], horizontal=True, key="cov_gap_show")
+    marked = gaps.listing(conn)
+    notes = {(g.operator, g.line): g.note for g in marked}
+    rows = gap_rows(compute(limit / 100), names, first, known, tz, notes)
+    if show != GAP_ALL:
+        rows = [r for r in rows if (r["Status"] == RT_KNOWN) == (show == GAP_KNOWN)]
+    n_ops = sum(1 for r in rows if r["Art"] == "Betreiber")
+    st.markdown(
+        f"**{n_ops} Betreiber und {len(rows) - n_ops} Linien** mit höchstens {limit} % Echtzeit im Zeitraum "
+        "– zum Weitergeben an Betreiber oder Leitstelle."
+    )
+    if not rows:
+        st.success("Keine Lücken in dieser Auswahl.")
+    else:
+        round_ = st.session_state.get(_ROUND_KEY, 0)
+        event = ui.table(
+            rows,
+            {**_QUOTE_COL, "Status": st.column_config.TextColumn("Status", width="medium")},
+            on_select="rerun",
+            selection_mode="multi-row",
+            key=f"cov_gap_sel_{round_}",
+        )
+        st.download_button(
+            "Lückenliste als CSV (Excel)",
+            csv_bytes(rows),
+            file_name=f"echtzeit-luecken-{now:%Y-%m-%d}.csv",
+            mime="text/csv",
+            key="cov_gap_csv",
+        )
+        picked = [rows[i] for i in _selected_rows(event, len(rows)) if rows[i]["Status"] != RT_KNOWN]
+        if picked:
+            with st.form("cov_gap_mark"):
+                st.markdown(
+                    f"**{len(picked)} als „bekannt ohne Echtzeit“ markieren**: "
+                    + _join([_gap_label(r) for r in picked], 6)
+                )
+                note = st.text_input("Notiz (z. B. Ansprechpartner, Datum der Rückfrage)", max_chars=200)
+                if st.form_submit_button("Markieren"):
+                    items = [(r["Betreiber"], "" if r["Art"] == "Betreiber" else r["Linie"]) for r in picked]
+                    n = gaps.mark(conn, items, note, now)
+                    st.session_state[_GAP_MSG] = f"{n} markiert."
+                    st.session_state[_ROUND_KEY] = round_ + 1
+                    st.rerun()
+        else:
+            st.caption("Zeilen anklicken (Kästchen links), um sie als „bekannt ohne Echtzeit“ zu markieren.")
+    st.caption(
+        "„Bekannt ohne Echtzeit“: kein Alarm „Keine Echtzeit an Haltestelle“ (diese Fahrten zählen dort "
+        "nicht mit) und kein „Nie Echtzeit“ mehr; in allen Quoten zählen sie weiter. Zeigt die Auskunft "
+        "für sie "
+        "doch Prognosen, meldet der Hinweis „Echtzeit neu da“. Linien = Liniennummer + Betreiber. "
+        "„Betreiber gemessen seit“ aus den Tageswerten; Quote und Fahrten im gewählten Zeitraum."
+    )
+    if marked:
+        with st.expander(f"Markiert als „bekannt ohne Echtzeit“ ({len(marked)})"):
+            ui.table(
+                [
+                    {
+                        "Betreiber": g.operator,
+                        "Linie": g.line or "(alle)",
+                        "Notiz": g.note,
+                        "seit": db.from_db_ts(g.created).astimezone(tz).strftime("%d.%m.%Y"),
+                    }
+                    for g in marked
+                ]
+            )
+            labels = {g.label: g for g in marked}
+            drop = st.selectbox("Markierung entfernen", ["–", *labels], key="cov_gap_drop")
+            if drop != "–" and st.button("Entfernen", key="cov_gap_drop_btn"):
+                g = labels[drop]
+                gaps.unmark(conn, g.operator, g.line, now)
+                st.session_state[_GAP_MSG] = f"Markierung entfernt: {drop}"
+                st.rerun()
+
+
+def _gap_label(row: dict[str, Any]) -> str:
+    return row["Betreiber"] if row["Art"] == "Betreiber" else f"{row['Linie']} · {row['Betreiber']}"
+
+
+def _selected_rows(event: Any, size: int) -> list[int]:
+    try:
+        rows = list(event.selection.rows)
+    except AttributeError:
+        return []
+    return [r for r in rows if 0 <= r < size]
 
 
 _MSG_KEY = "cov_stop_msg"

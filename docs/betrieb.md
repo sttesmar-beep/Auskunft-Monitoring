@@ -199,6 +199,9 @@ Das Update auf Schema 12 legt einen Index über die Abfahrten an (`departures_ru
 30 Tagen Messdaten dauert das einmalig unter einer Minute (Probe: 1,3 Mio. Abfahrten in 0,6 s); das Update wartet darauf, Messung und Dashboard
 starten danach normal.
 
+Das Update auf Schema 13 legt die (leere) Tabelle `known_gaps` an („bekannt ohne Echtzeit“, Abdeckung →
+Lücken); nichts weiter zu tun. Sie wird mit der täglichen Sicherung gesichert.
+
 Danach auf der Seite „Abdeckung“ → „RMV-Gebiet“ → „Fahrplan-Betreiber“ nachsehen, welche Betreiber „keine“
 Zuordnung haben (Name im Fahrplan anders als in der Auskunft), und sie im Reiter „Zuordnung“ nachtragen.
 
