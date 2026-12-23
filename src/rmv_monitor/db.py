@@ -14,7 +14,7 @@ from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -204,6 +204,22 @@ _MIGRATIONS: dict[int, str] = {
         note        TEXT NOT NULL,
         created_ts  TEXT NOT NULL,
         PRIMARY KEY (operator, line)
+    );
+    """,
+    # 14: Tageswerte je Linie (metrics.summarize_day, zusammen mit daily_stats): Verlauf je Betreiber, ITCS
+    #     und Linie (Seite „Verlauf“); bleiben unbegrenzt, auch wenn alte Messdaten gelöscht werden.
+    #     rt_exact = Fahrten mit Echtzeit, deren Prognose nie vom Soll abwich (wie „Prognose immer = Soll“).
+    14: """
+    CREATE TABLE daily_line_stats (
+        day       TEXT NOT NULL,
+        stop_id   TEXT NOT NULL,
+        operator  TEXT NOT NULL,
+        line      TEXT NOT NULL,
+        trips     INTEGER NOT NULL,
+        with_rt   INTEGER NOT NULL,
+        cancelled INTEGER NOT NULL,
+        rt_exact  INTEGER NOT NULL,
+        PRIMARY KEY (day, stop_id, operator, line)
     );
     """,
 }

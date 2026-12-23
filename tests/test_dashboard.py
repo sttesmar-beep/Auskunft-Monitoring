@@ -444,7 +444,10 @@ def test_dashboard_pages_in_sidebar(cfg: Config) -> None:
     at = _app()
     assert not at.exception, at.exception
     look, edit = at.sidebar.radio(key="nav_auswerten"), at.sidebar.radio(key="nav_einstellen")
-    assert (look.label, look.options) == ("Auswerten", ["Übersicht", "Betreiber", "ITCS", "Abdeckung"])
+    assert (look.label, look.options) == (
+        "Auswerten",
+        ["Übersicht", "Betreiber", "ITCS", "Verlauf", "Abdeckung"],
+    )
     assert (edit.label, edit.options) == (
         "Einstellen",
         ["Haltestellen", "Betreiber & ITCS verwalten", "Alarme & Benachrichtigung"],

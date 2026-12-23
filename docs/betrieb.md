@@ -202,6 +202,11 @@ starten danach normal.
 Das Update auf Schema 13 legt die (leere) Tabelle `known_gaps` an („bekannt ohne Echtzeit“, Abdeckung →
 Lücken); nichts weiter zu tun. Sie wird mit der täglichen Sicherung gesichert.
 
+Das Update auf Schema 14 legt die Tabelle `daily_line_stats` an (Tageswerte je Linie für die Seite „Verlauf“).
+Beim ersten Start nach 3 Uhr trägt der Collector sie für alle Tage nach, deren Messdaten noch vorhanden sind
+(Probe: 0,6 s je Tag bei 80 Haltestellen; Protokoll „Tageswerte gespeichert: … Tage“). Wer nicht bis zur Nacht
+warten will, startet den Collector nach 3 Uhr neu. Platz: etwa 0,1 MB je Tag, die Werte bleiben unbegrenzt.
+
 Danach auf der Seite „Abdeckung“ → „RMV-Gebiet“ → „Fahrplan-Betreiber“ nachsehen, welche Betreiber „keine“
 Zuordnung haben (Name im Fahrplan anders als in der Auskunft), und sie im Reiter „Zuordnung“ nachtragen.
 

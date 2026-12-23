@@ -168,6 +168,22 @@ Vier Reiter:
   - Haltestellen aus `[[stops]]` in `monitor.toml` werden übernommen, wenn es sie noch nicht gibt. Danach gilt die
     Einstellung im Dashboard (eine dort deaktivierte Haltestelle bleibt deaktiviert).
 
+## Verlauf
+Echtzeitquote je **Betreiber** oder je **ITCS-System** über Tage, Wochen (ab Montag) oder Monate, aus den
+Tageswerten je Linie, die der Collector jede Nacht schreibt. Diese bleiben, auch wenn alte Messdaten gelöscht werden.
+- Der heutige Tag fehlt (er wird erst nachts zusammengefasst); für die letzten 24 h siehe „Übersicht“.
+- **ITCS** nach der aktuellen Zuordnung („Betreiber & ITCS verwalten“), auch für zurückliegende Tage: eine
+  korrigierte Zuordnung gilt rückwirkend. Betreiber mit mehreren Systemen stehen unter „mehrere Systeme“, ohne
+  Zuordnung unter „ohne Zuordnung“ (wie die Waben). Ausgeblendete Betreiber fehlen.
+- Diagramm: die 7 Betreiber bzw. Systeme mit den meisten Fahrten, die übrigen zusammengezählt als „Sonstige“.
+- Tabelle (schlechteste zuerst): Quote, Fahrten, ohne Echtzeit, Ausfälle über den ganzen Zeitraum; letzte Periode
+  und **Veränderung** gegen die vorletzte in Prozentpunkten (erst ab 50 Fahrten in der vorletzten).
+  **Prognose = Soll %**: Anteil der Echtzeit-Fahrten, deren Prognose nie vom Fahrplan abwich – ein hoher Wert
+  deutet auf Scheinechtzeit (Soll als Prognose).
+- „Echtzeitquote % je …“: Quote je Gruppe und Periode als Tabelle; „Verlauf als CSV“ für Excel.
+- **Linien je Betreiber/ITCS**: alle Linien der gewählten Gruppe mit denselben Spalten, auch als CSV.
+- Gegengerechnet: Summe aller Gruppen eines Tages = Tageswert der Übersicht; ITCS = Summe seiner Betreiber.
+
 ## Abdeckung
 Seite **„Abdeckung“** (`…/rmv-monitor?seite=abdeckung`; Erklärungen hinter den „?“): Wie gut erfassen die abgefragten Haltestellen die
 Betreiber und ITCS-Systeme? Zeitraum 1, 7 oder 14 Tage (Standard 7). **Dünn** = an weniger als 2 Haltestellen

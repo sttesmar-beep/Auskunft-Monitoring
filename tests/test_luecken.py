@@ -111,7 +111,7 @@ def test_lines_elsewhere_counts(conn: sqlite3.Connection, cfg: Config) -> None:
 
 
 def test_schema_and_mark_unmark(conn: sqlite3.Connection) -> None:
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 13
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION >= 13
     assert gaps.mark(conn, [(SPECIAL_OP, ""), ("Lust", "Bus 30"), ("", "Bus 1")], "Mail an VU 'x'", T0) == 2
     assert gaps.mark(conn, [(SPECIAL_OP, "")], "nochmal", T0) == 0  # schon da
     found_gaps = gaps.listing(conn)

@@ -1366,29 +1366,46 @@ def day_window(day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
 
 
 def summarize_day(conn: sqlite3.Connection, day: date, tz: ZoneInfo, horizon_min: int) -> int:
-    """Tageswerte je Haltestelle und Betreiber (alle Betreiber) neu schreiben; liefert die Zahl der Zeilen
-    (ein Tag ohne Fahrten bekommt eine leere Merkzeile, die beim Lesen übersprungen wird)."""
-    groups: dict[tuple[str, str], list[TripState]] = defaultdict(list)
+    """Tageswerte je Haltestelle und Betreiber (daily_stats) und je Linie (daily_line_stats) für alle
+    Betreiber neu schreiben; liefert die Zahl der Zeilen in daily_stats (ein Tag ohne Fahrten bekommt in
+    beiden Tabellen eine leere Merkzeile, die beim Lesen übersprungen wird).
+
+    Beide Tabellen kommen aus denselben Fahrten: Summe der Linien = Wert des Betreibers."""
+    groups: dict[tuple[str, str, str], list[TripState]] = defaultdict(list)
     for s in trip_states(conn, *day_window(day, tz), horizon_min, OpFilter()):
-        groups[(s.stop_id, s.operator)].append(s)
-    rows = []
-    for (stop_id, operator), items in sorted(groups.items()):
+        groups[(s.stop_id, s.operator, s.line)].append(s)
+    iso = day.isoformat()
+    line_rows = []
+    per_op: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+    for (stop_id, operator, line), items in sorted(groups.items()):
         q = summarize("", items)
-        rows.append((day.isoformat(), stop_id, operator, q.trips, q.with_rt, q.cancelled))
+        exact = sum(1 for s in items if not s.cancelled and s.has_rt and s.max_abs_delay == 0)
+        line_rows.append((iso, stop_id, operator, line, q.trips, q.with_rt, q.cancelled, exact))
+        acc = per_op[(stop_id, operator)]
+        acc[0] += q.trips
+        acc[1] += q.with_rt
+        acc[2] += q.cancelled
+    rows = [(iso, stop_id, operator, *acc) for (stop_id, operator), acc in sorted(per_op.items())]
     if not rows:  # Tag ohne Fahrten merken, sonst würde er jede Nacht neu gerechnet
-        rows.append((day.isoformat(), "", "", 0, 0, 0))
+        rows.append((iso, "", "", 0, 0, 0))
+        line_rows.append((iso, "", "", "", 0, 0, 0, 0))
     with conn:
-        conn.execute("DELETE FROM daily_stats WHERE day = ?", (day.isoformat(),))
+        conn.execute("DELETE FROM daily_stats WHERE day = ?", (iso,))
         conn.executemany("INSERT INTO daily_stats VALUES (?, ?, ?, ?, ?, ?)", rows)
+        conn.execute("DELETE FROM daily_line_stats WHERE day = ?", (iso,))
+        conn.executemany("INSERT INTO daily_line_stats VALUES (?, ?, ?, ?, ?, ?, ?, ?)", line_rows)
     return len(rows)
 
 
 def days_to_summarize(conn: sqlite3.Connection, today: date, tz: ZoneInfo) -> list[date]:
-    """Abgeschlossene Tage mit Messungen, für die noch keine Tageswerte gespeichert sind (aufsteigend)."""
+    """Abgeschlossene Tage mit Messungen, für die Tageswerte (je Betreiber oder je Linie) fehlen
+    (aufsteigend); nach dem Update auf Schema 14 werden so die Linienwerte nachgetragen."""
     first = conn.execute("SELECT MIN(run_ts) FROM runs").fetchone()[0]
     if first is None:
         return []
-    done = {r[0] for r in conn.execute("SELECT DISTINCT day FROM daily_stats")}
+    done = {r[0] for r in conn.execute("SELECT DISTINCT day FROM daily_stats")} & {
+        r[0] for r in conn.execute("SELECT DISTINCT day FROM daily_line_stats")
+    }
     day = from_db_ts(first).astimezone(tz).date()
     out = []
     while day < today:
@@ -1477,3 +1494,147 @@ def trend_rolling(
     prev = overall(previous)
     start = since - timedelta(hours=hours)
     return compare(current, prev, start.date(), since.date(), f"{hours} h davor")
+
+
+# --- Verlauf je Betreiber, ITCS und Linie (Tabelle daily_line_stats, Seite „Verlauf“) ---
+# ITCS nach der aktuellen Zuordnung (rückwirkend): eine korrigierte Zuordnung gilt auch für alte Tage.
+
+HISTORY_STEPS = ("day", "week", "month")
+HistoryKey = Callable[[str, str], str | None]  # (Betreiber, Linie) -> Gruppe; None = weglassen
+
+
+def period_start(day: date, step: str) -> date:
+    """Erster Tag der Periode: der Tag selbst, der Montag der Woche (ISO) oder der Monatserste."""
+    if step == "week":
+        return day - timedelta(days=day.weekday())
+    if step == "month":
+        return day.replace(day=1)
+    if step == "day":
+        return day
+    raise ValueError(f"unbekannte Auflösung: {step}")
+
+
+@dataclass(frozen=True)
+class HistoryRow:
+    period: date  # erster Tag der Periode
+    row: QuoteRow  # key = Gruppe (Betreiber, ITCS-System oder Linie)
+    rt_exact: int  # davon mit Echtzeit, Prognose nie vom Soll abweichend
+
+
+@dataclass(frozen=True)
+class HistorySummary:
+    """Eine Gruppe über den ganzen Zeitraum, dazu die letzte Periode und ihre Veränderung."""
+
+    total: QuoteRow
+    rt_exact: int
+    periods: int  # Perioden mit Fahrten
+    last: HistoryRow | None
+    change: float | None  # Punkte: letzte gegen vorletzte Periode (None: keine oder zu wenige Fahrten)
+
+    @property
+    def exact_share(self) -> float | None:
+        """Anteil der Echtzeit-Fahrten, deren Prognose immer = Soll war (Hinweis auf Scheinechtzeit)."""
+        return self.rt_exact / self.total.with_rt if self.total.with_rt else None
+
+
+def history_days(conn: sqlite3.Connection) -> tuple[date, date] | None:
+    """Erster und letzter Tag mit Linien-Tageswerten (mit Fahrten); None ohne Werte."""
+    first, last = conn.execute("SELECT MIN(day), MAX(day) FROM daily_line_stats WHERE trips > 0").fetchone()
+    return (date.fromisoformat(first), date.fromisoformat(last)) if first else None
+
+
+def group_key(view: operators.OperatorView, by: str) -> HistoryKey:
+    """Gruppe je Betreiber ('operator') oder ITCS-System ('itcs', ein Betreiber mit mehreren Systemen
+    zählt als „mehrere Systeme“, ohne Zuordnung als „ohne Zuordnung“ – wie die Waben)."""
+    if by == "operator":
+        return lambda op, _line: op or UNKNOWN
+    if by == "itcs":
+        return lambda op, _line: view.itcs_group(op)
+    raise ValueError(f"unbekannte Gruppe: {by}")
+
+
+def line_key(view: operators.OperatorView, by: str, selected: str) -> HistoryKey:
+    """Linien („Linie · Betreiber“) nur der gewählten Gruppe."""
+    outer = group_key(view, by)
+    return lambda op, line: line_label(line, op or UNKNOWN) if outer(op, line) == selected else None
+
+
+def history(
+    conn: sqlite3.Connection,
+    first: date,
+    last: date,
+    step: str,
+    key: HistoryKey,
+    ops: OpFilter | None = None,
+) -> list[HistoryRow]:
+    """Fahrten, Echtzeit und Ausfälle je Periode und Gruppe aus den Linien-Tageswerten [first, last],
+    sortiert nach Periode und Gruppe. Ausgeblendete Betreiber fehlen (wie überall), wenn `ops` sie
+    ausschließt (Standard)."""
+    ops = default_filter(conn) if ops is None else ops
+    acc: dict[tuple[date, str], list[int]] = defaultdict(lambda: [0, 0, 0, 0])
+    for r in conn.execute(
+        "SELECT day, operator, line, SUM(trips), SUM(with_rt), SUM(cancelled), SUM(rt_exact) "
+        "FROM daily_line_stats WHERE day >= ? AND day <= ? AND trips > 0 "
+        "GROUP BY day, operator, line ORDER BY day, operator, line",
+        (first.isoformat(), last.isoformat()),
+    ):
+        if not ops.keep(r[1]):
+            continue
+        k = key(r[1], r[2])
+        if k is None:
+            continue
+        a = acc[(period_start(date.fromisoformat(r[0]), step), k)]
+        for i in range(4):
+            a[i] += r[3 + i]
+    return [
+        HistoryRow(period, QuoteRow(k, a[0], a[1], a[2]), a[3])
+        for (period, k), a in sorted(acc.items(), key=lambda x: (x[0][0], name_key(x[0][1])))
+    ]
+
+
+def history_summary(rows: Iterable[HistoryRow]) -> list[HistorySummary]:
+    """Je Gruppe: Summe über alle Perioden, letzte Periode und Veränderung gegen die vorletzte
+    (wie der Trendpfeil: erst ab MIN_TREND_TRIPS Fahrten in der vorletzten Periode); schlechteste zuerst."""
+    by_key: dict[str, list[HistoryRow]] = defaultdict(list)
+    for h in rows:
+        by_key[h.row.key].append(h)
+    out = []
+    for k, items in by_key.items():
+        items.sort(key=lambda h: h.period)
+        total = QuoteRow(
+            k,
+            sum(h.row.trips for h in items),
+            sum(h.row.with_rt for h in items),
+            sum(h.row.cancelled for h in items),
+        )
+        last = items[-1]
+        change = None
+        if len(items) > 1:
+            t = compare(last.row, items[-2].row, items[-2].period, items[-2].period)
+            change = t.delta_pp if t else None
+        out.append(HistorySummary(total, sum(h.rt_exact for h in items), len(items), last, change))
+    return sorted(out, key=lambda s: _sort_key(s.total))
+
+
+HISTORY_OTHER = "Sonstige"
+
+
+def history_top(rows: Iterable[HistoryRow], n: int) -> list[HistoryRow]:
+    """Für das Diagramm: die `n` Gruppen mit den meisten Fahrten einzeln, alle übrigen je Periode als
+    „Sonstige“ zusammengefasst (Summe der Fahrten, nicht Mittel der Quoten)."""
+    rows = list(rows)
+    size: Counter[str] = Counter()
+    for h in rows:
+        size[h.row.key] += h.row.trips
+    top = {k for k, _ in sorted(size.items(), key=lambda x: (-x[1], name_key(x[0])))[:n]}
+    out = [h for h in rows if h.row.key in top]
+    rest: dict[date, list[int]] = defaultdict(lambda: [0, 0, 0, 0])
+    for h in rows:
+        if h.row.key not in top:
+            a = rest[h.period]
+            a[0] += h.row.trips
+            a[1] += h.row.with_rt
+            a[2] += h.row.cancelled
+            a[3] += h.rt_exact
+    out += [HistoryRow(p, QuoteRow(HISTORY_OTHER, *a[:3]), a[3]) for p, a in sorted(rest.items())]
+    return out

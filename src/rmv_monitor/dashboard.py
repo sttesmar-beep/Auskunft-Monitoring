@@ -26,6 +26,7 @@ from rmv_monitor import (
     config,
     coverage_page,
     db,
+    history_page,
     metrics,
     operator_page,
     operators,
@@ -763,13 +764,14 @@ PAGES = {
     "betreiber-wabe": "Betreiber",
     "itcs": "ITCS",
     "abdeckung": "Abdeckung",
+    "verlauf": "Verlauf",
     "haltestellen": "Haltestellen",
     "betreiber": "Betreiber & ITCS verwalten",
     "alarme": "Alarme & Benachrichtigung",
 }
 # Navigation in zwei Gruppen: ansehen und einstellen (Schlüssel der Auswahlfelder: nav_<Gruppe>)
 NAV_GROUPS = {
-    "auswerten": ("Auswerten", ("uebersicht", "betreiber-wabe", "itcs", "abdeckung")),
+    "auswerten": ("Auswerten", ("uebersicht", "betreiber-wabe", "itcs", "verlauf", "abdeckung")),
     "einstellen": ("Einstellen", ("haltestellen", "betreiber", "alarme")),
 }
 GROUP_PAGES = {"betreiber-wabe": "Betreiber", "itcs": "ITCS"}  # Seite → Wabe je Betreiber/ITCS-System
@@ -885,6 +887,9 @@ def main() -> None:
             return
         if page == "betreiber":
             operator_page.render(conn, datetime.now(tz), tz)
+            return
+        if page == "verlauf":
+            history_page.render(conn, datetime.now(tz))
             return
         if page == "abdeckung":
             eff, _pending = stops.effective(conn, settings.apply(conn, file_cfg))
