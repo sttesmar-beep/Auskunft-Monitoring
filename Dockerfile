@@ -1,6 +1,6 @@
 # Ein Image für Collector und Dashboard. Basis enthält Chromium passend zu Playwright 1.66.0
 # (Version muss zu pyproject.toml passen – Test test_playwright_version_matches_image).
-FROM mcr.microsoft.com/playwright/python:v1.66.0-noble AS base
+FROM mcr.microsoft.com/playwright/python:v1.66.1-noble AS base
 
 RUN python3 -m pip install --no-cache-dir --break-system-packages uv==0.11.32
 
