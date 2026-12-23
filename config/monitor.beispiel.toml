@@ -28,6 +28,8 @@ weekdays = [1, 2, 3, 4, 5, 6, 7]   # 1 = Montag … 7 = Sonntag
 pause_between_stops_s = 2    # Pause zwischen zwei Haltestellen (schont rmv.de)
 parallel = 1                 # gleichzeitige Abfragen, 1 oder 2 (versetzt gestartet; auch im Dashboard)
 keep_days = 30               # Messdaten nach N Tagen löschen (nachts ab 3 Uhr); 0 = unbegrenzt, sonst ≥ 30
+direct_query = true          # Mischbetrieb: Stichprobe im Browser, übrige Haltestellen direkt (ohne Browser)
+browser_sample = 5           # so viele Haltestellen je Runde im Browser (reihum, 1–20); false oben = alle im Browser
 
 [metrics]
 horizon_min = 30             # nur Abfahrten in den nächsten N Minuten zählen

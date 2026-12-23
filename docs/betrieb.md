@@ -117,6 +117,26 @@ einmal ab und merkt sie sich – **nicht** in die Adresse schreiben (`https://na
 Vollbild: F11, dauerhaft z. B. `chromium --kiosk "<Adresse>"`. Nach einem Server-Update verbindet sich die Seite
 selbst neu (kurz „Connecting…“).
 
+## Mischbetrieb: Stichprobe im Browser, übrige direkt
+Seit 23.12.2026 Standard (`schedule.direct_query = true`, `browser_sample = 5`; im Dashboard unter „Alarme &
+Benachrichtigung“ → „Messbetrieb“). Ablauf je Runde:
+1. Stichprobe (reihum) und neue Haltestellen im Browser; dabei wird die Anfrage der Web-App als **Vorlage**
+   aufgehoben – nur im Speicher des Collectors, nie in Datei, Datenbank oder Protokoll (enthält die Kennung der
+   Web-App).
+2. Prüfung: dieselbe Haltestelle selbst gebaut direkt abfragen; gleiche Tafel (bis auf 2 Fahrten am Rand)?
+3. Alle übrigen direkt, nacheinander mit `pause_between_stops_s`. Einzelne Fehlschläge misst der Browser nach;
+   nach 3 Fehlschlägen in Folge, bei einer abweichenden Tafel oder ohne Vorlage misst die Runde den Rest im
+   Browser („Rückfall“). Zeigt die Stichprobe im Browser nichts, gilt die zuletzt geprüfte Vorlage bis 24 h weiter.
+
+Jede Runde steht in der Tabelle `cycles` (Art, Stichprobe, direkt, Rückfall-Grund; 30 Tage) und in der Kachel
+„Messrunde“; im Protokoll: `Messung: 82/82 Haltestellen ok, … 5 im Browser (Stichprobe), 77/77 direkt`. Rückfall
+im Protokoll suchen:
+```bash
+cd /opt/rmv-monitor && sudo docker compose logs --since 2h collector 2>&1 | grep -E "Messung:|Direktabfrage"
+```
+Zurück auf „nur Browser“: im Dashboard umstellen oder in `/etc/rmv-monitor/monitor.toml` unter `[schedule]`
+`direct_query = false` (Dashboard geht vor). Nach der Umstellung kann der Messtakt wieder auf 10 min.
+
 ## Messung beschleunigen (Wartezeiten, Pause, gleichzeitige Abfragen)
 Jede Haltestelle wird in einer **frischen Browsersitzung** gemessen (mit eigenem Cookie-Dialog). Eine gemeinsame
 Sitzung je Runde wurde am 17.12.2026 ausprobiert und zurückgenommen: Auf der echten Seite brach ab der zweiten

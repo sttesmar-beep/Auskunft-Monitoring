@@ -29,6 +29,7 @@ from rmv_monitor import operators
 from rmv_monitor.db import from_db_ts, to_db_ts
 
 UNKNOWN = "(unbekannt)"
+NET_SOURCES = ("net", "direct")  # Datenabruf (JSON): im Browser mitgeschnitten bzw. direkt abgefragt
 
 
 @dataclass(frozen=True, slots=True)  # slots: viele hunderttausend Stück im Zwischenspeicher des Dashboards
@@ -595,14 +596,14 @@ def stop_status(run: StopRun | None) -> str:
     return "ok" if run.with_rt else "no_rt"
 
 
-def _last_durations(conn: sqlite3.Connection, since: datetime) -> dict[str, float]:
-    """Dauer der letzten Messung je Haltestelle seit `since` (Sekunden)."""
+def _last_runs(conn: sqlite3.Connection, since: datetime) -> dict[str, tuple[float, bool]]:
+    """Dauer der letzten Messung je Haltestelle seit `since` (Sekunden) und ob sie direkt war."""
     rows = conn.execute(
-        "SELECT r.stop_id, r.duration_s FROM runs r WHERE r.id IN "
+        "SELECT r.stop_id, r.duration_s, r.source FROM runs r WHERE r.id IN "
         "(SELECT MAX(id) FROM runs WHERE run_ts >= ? GROUP BY stop_id) ORDER BY r.stop_id",
         (to_db_ts(since),),
     ).fetchall()
-    return {r["stop_id"]: r["duration_s"] or 0.0 for r in rows}
+    return {r["stop_id"]: (r["duration_s"] or 0.0, r["source"] == "direct") for r in rows}
 
 
 def cycle_estimate_s(
@@ -616,11 +617,23 @@ def cycle_estimate_s(
     None, wenn es seit `since` keine Messung dieser Haltestellen gibt.
     """
     ids = set(stop_ids)
-    durations = [d for sid, d in _last_durations(conn, since).items() if sid in ids]
-    if not durations:
+    last = {sid: v for sid, v in _last_runs(conn, since).items() if sid in ids}
+    if not last:
         return None
-    lanes = max(min(parallel, len(ids)), 1)
-    return round((sum(durations) + pause_s * (len(ids) - lanes)) / lanes, 2)
+    direct = [d for d, is_direct in last.values() if is_direct]
+    if not direct:
+        lanes = max(min(parallel, len(ids)), 1)
+        return round((sum(d for d, _ in last.values()) + pause_s * (len(ids) - lanes)) / lanes, 2)
+    # Mischbetrieb: Browser-Stichprobe in Strängen, direkte Abfragen danach nacheinander mit Pause
+    browser = [d for d, is_direct in last.values() if not is_direct]
+    lanes = max(min(parallel, len(browser)), 1)
+    n_direct = len(ids) - len(browser)  # noch nie gemessene zählen wie direkte
+    return round(
+        (sum(browser) + pause_s * max(len(browser) - lanes, 0)) / lanes
+        + sum(direct) * n_direct / len(direct)
+        + pause_s * n_direct,
+        2,
+    )
 
 
 CYCLE_WARN_SHARE = 0.6  # ab diesem Anteil des Takts gelb (Grenze = Alarm „Messrunde zu lang“)
@@ -637,6 +650,7 @@ class CycleLoad:
     pause_s: float  # Pause zwischen zwei Haltestellen
     limit_share: float = 0.8  # Grenze als Anteil des Takts (= alerts.slow_cycle_share; aus → 100 %)
     parallel: int = 1  # gleichzeitige Abfragen (schedule.parallel)
+    mixed: bool = False  # Mischbetrieb: weitere Haltestellen werden direkt (nacheinander) abgefragt
 
     @property
     def share(self) -> float:
@@ -645,7 +659,8 @@ class CycleLoad:
     @property
     def free_stops(self) -> int:
         """So viele Haltestellen passen noch hinein, bis die Runde die Grenze erreicht (nie negativ)."""
-        per_stop = max((self.avg_stop_s + self.pause_s) / max(self.parallel, 1), 1.0)
+        lanes = 1 if self.mixed else max(self.parallel, 1)
+        per_stop = max((self.avg_stop_s + self.pause_s) / lanes, 1.0)
         return max(int((self.limit_share * self.interval_s - self.cycle_s) // per_stop), 0)
 
     @property
@@ -670,7 +685,9 @@ def cycle_load(
     cycle = cycle_estimate_s(conn, ids, pause_s, since, parallel)
     if cycle is None:
         return None
-    durations = [d for sid, d in _last_durations(conn, since).items() if sid in ids]
+    last = {sid: v for sid, v in _last_runs(conn, since).items() if sid in ids}
+    direct = [d for d, is_direct in last.values() if is_direct]
+    durations = direct or [d for d, _ in last.values()]  # Mischbetrieb: neue Haltestellen kommen direkt dazu
     return CycleLoad(
         cycle_s=cycle,
         interval_s=interval_min * 60.0,
@@ -679,6 +696,7 @@ def cycle_load(
         pause_s=pause_s,
         limit_share=limit_share or 1.0,
         parallel=parallel,
+        mixed=bool(direct),
     )
 
 

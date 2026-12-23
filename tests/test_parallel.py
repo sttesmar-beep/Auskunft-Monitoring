@@ -74,7 +74,11 @@ def fake_factory(rec: Recorder, fail_enter: set[str] | None = None) -> Any:
 
 
 def _cfg(cfg: Config, parallel: int, pause: float = 0.0) -> Config:
-    return replace(cfg, schedule=replace(cfg.schedule, parallel=parallel, pause_between_stops_s=pause))
+    # Stränge im Browser (ohne Mischbetrieb; der steht in test_mischbetrieb.py)
+    return replace(
+        cfg,
+        schedule=replace(cfg.schedule, parallel=parallel, pause_between_stops_s=pause, direct_query=False),
+    )
 
 
 @pytest.mark.parametrize("parallel", [1, 2])

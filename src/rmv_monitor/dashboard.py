@@ -474,11 +474,23 @@ _CYCLE_ICON = {"ok": "✓", "warn": "⚠", "high": "⛔"}
 
 
 def _num(x: float) -> str:
-    return f"{x:.0f}"
+    """Sekunden für die Kachel: ganze Zahl, unter 10 mit einer Nachkommastelle (direkt: „0,2 s“)."""
+    return f"{x:.0f}" if x >= 10 or x == round(x) else f"{x:.1f}".replace(".", ",")
 
 
-def cycle_card(load: metrics.CycleLoad | None) -> str:
+def cycle_mode_text(c: db.Cycle | None) -> str:
+    """Art der letzten Messrunde für die Kachel „Messrunde“ (leer: alles im Browser oder noch keine)."""
+    if c is None or c.mode == "browser":
+        return ""
+    if c.mode == "mixed":
+        return f"Mischbetrieb: {c.sample_n} im Browser, {c.direct_ok} direkt"
+    return f"⚠ Rückfall: alle {c.browser_n} im Browser – {html.escape(c.note or '')}"
+
+
+def cycle_card(load: metrics.CycleLoad | None, cycle: db.Cycle | None = None) -> str:
     """Kachel „Messrunde“: Dauer im Verhältnis zum Takt, Ø je Haltestelle und Platz für weitere."""
+    mode = cycle_mode_text(cycle)
+    mode_line = f"<br>{mode}" if mode else ""
     if load is None:
         return _CYCLE_CSS + '<div class="cyc cyc-none"><b>Messrunde</b><br>noch keine Messung</div>'
     m, sec = divmod(round(load.cycle_s), 60)
@@ -494,7 +506,8 @@ def cycle_card(load: metrics.CycleLoad | None) -> str:
         f'<div class="cyc cyc-{load.level}"><b>{_CYCLE_ICON[load.level]} Messrunde</b><br>'
         f'<span class="big">{m}:{sec:02d} min</span> von {interval} min Takt ({pct}&nbsp;%)<br>'
         f"Ø {_num(load.avg_stop_s)} s je Haltestelle + {_num(load.pause_s)} s Pause · "
-        f"{load.stops} Haltestellen{lanes} · Grenze {limit}&nbsp;% des Takts<br><b>{room}</b></div>"
+        f"{load.stops} Haltestellen{lanes} · Grenze {limit}&nbsp;% des Takts{mode_line}"
+        f"<br><b>{room}</b></div>"
     )
 
 
@@ -1186,6 +1199,8 @@ def overview(
             now - timedelta(days=1),
             cfg.schedule.parallel,
         )
+        cycles = db.recent_cycles(conn, 1)
+        last_cycle = cycles[-1] if cycles else None
         heat_days = 1 if st.session_state.get("heat_range", "24 h") == "24 h" else 7
         heat_states = [
             s
@@ -1219,7 +1234,7 @@ def overview(
     with right:
         st.subheader(period)
         st.markdown(kpi_tiles(total, tr), unsafe_allow_html=True)  # nur Zahlen, keine freien Texte
-        st.markdown(cycle_card(load), unsafe_allow_html=True)
+        st.markdown(cycle_card(load, last_cycle), unsafe_allow_html=True)
         if last:
             st.caption(f"Letzte Messung: {last.astimezone(tz):%d.%m.%Y %H:%M}")
 

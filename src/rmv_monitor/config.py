@@ -45,8 +45,11 @@ ALERT_KINDS = (
     "gap_rt",
     "implausible",
     "slow_cycle",
+    "direct",
+    "webapp",
 )
-DEFAULT_MAIL_KINDS = ("no_rt_all", "no_rt_stop", "collector", "implausible", "slow_cycle")
+DEFAULT_MAIL_KINDS = ("no_rt_all", "no_rt_stop", "collector", "implausible", "slow_cycle", "direct", "webapp")
+MAX_BROWSER_SAMPLE = 20
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,8 @@ class Schedule:
     pause_between_stops_s: float = 2.0
     parallel: int = 1  # gleichzeitige Abfragen (versetzt, siehe Collector.start_lock); 1 = nacheinander
     keep_days: int = 30  # Messdaten nach so vielen Tagen löschen (nachts); 0 = unbegrenzt aufbewahren
+    direct_query: bool = True  # Mischbetrieb: Stichprobe im Browser, übrige direkt (siehe direct.py)
+    browser_sample: int = 5  # so viele Haltestellen je Runde im Browser (reihum), nur im Mischbetrieb
 
 
 @dataclass(frozen=True)
@@ -288,6 +293,11 @@ def validate_schedule(schedule: Schedule) -> Schedule:
         raise ConfigError("schedule.interval_min muss eine ganze Zahl sein")
     if not 1 <= schedule.interval_min <= 240:
         raise ConfigError("schedule.interval_min muss zwischen 1 und 240 liegen")
+    if not isinstance(schedule.direct_query, bool):
+        raise ConfigError("schedule.direct_query muss true oder false sein")
+    sample = schedule.browser_sample
+    if isinstance(sample, bool) or not isinstance(sample, int) or not 1 <= sample <= MAX_BROWSER_SAMPLE:
+        raise ConfigError(f"schedule.browser_sample muss eine ganze Zahl von 1 bis {MAX_BROWSER_SAMPLE} sein")
     if isinstance(schedule.parallel, bool) or not isinstance(schedule.parallel, int):
         raise ConfigError("schedule.parallel muss eine ganze Zahl sein")
     if not 1 <= schedule.parallel <= MAX_PARALLEL:

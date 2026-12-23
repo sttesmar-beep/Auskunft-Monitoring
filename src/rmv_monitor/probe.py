@@ -128,6 +128,16 @@ class Comparison:
             and not self.cancelled_differs
         )
 
+    def similar(self, tolerance: int) -> bool:
+        """Wie `same`, aber bis zu `tolerance` Fahrten dürfen am Rand der Tafel fehlen (Sekunden zwischen
+        zwei Abrufen: eine Fahrt fährt ab, eine neue rückt nach)."""
+        return (
+            self.browser > 0
+            and self.common >= max(self.browser, self.direct) - tolerance
+            and not self.rt_differs
+            and not self.cancelled_differs
+        )
+
 
 def compare(browser: list[Departure], direct: list[Departure]) -> Comparison:
     a = {_key(d): d for d in browser}

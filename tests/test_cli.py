@@ -14,8 +14,9 @@ from tests.helpers import DATA_DIR, Generator
 
 
 class FakeCollector:
-    def __init__(self, cfg: Config, debug_dir: Path | None = None) -> None:
+    def __init__(self, cfg: Config, debug_dir: Path | None = None, keep_request: bool = False) -> None:
         self.cfg = cfg
+        self.last_request = None  # Mischbetrieb: keine Vorlage -> übrige im Browser (Rückfall)
 
     def __enter__(self) -> "FakeCollector":
         return self

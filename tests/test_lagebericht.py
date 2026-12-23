@@ -101,7 +101,10 @@ def test_single_stop_is_a_problem(conn: sqlite3.Connection, cfg: Config) -> None
 def test_dom_source_counted(conn: sqlite3.Connection, cfg: Config) -> None:
     db.save_run(conn, RunResult(cfg.stops[0].id, NOW, True, "dom", [dep(NOW + timedelta(minutes=3))]))
     _subject, body = report.build_report(conn, cfg, 2, NOW, problems=[], notes=[])
-    assert "Datenquelle: 0 × Datenabruf, 1 × Ersatzweg (Seite)" in body
+    assert "Datenquelle: 0 × Datenabruf im Browser, 0 × direkt, 1 × Ersatzweg (Seite)" in body
+    db.save_run(conn, RunResult(cfg.stops[0].id, NOW, True, "direct", [dep(NOW + timedelta(minutes=4))]))
+    _subject, body = report.build_report(conn, cfg, 2, NOW, problems=[], notes=[])
+    assert "Datenquelle: 0 × Datenabruf im Browser, 1 × direkt, 1 × Ersatzweg (Seite)" in body
 
 
 def test_cli_lagebericht_json(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

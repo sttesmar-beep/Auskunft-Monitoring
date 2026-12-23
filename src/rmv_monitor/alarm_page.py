@@ -108,6 +108,17 @@ GROUPS: tuple[Group, ...] = (
                 "mehr in den Takt, Messungen würden sich verschieben.",
                 ("alerts.slow_cycle_share",),
             ),
+            Card(
+                "direct",
+                "Mischbetrieb: Die direkte Abfrage klappt nicht (z. B. hat rmv.de die Schnittstelle "
+                "geändert). "
+                "Gemessen wird weiter – alle Haltestellen im Browser, die Runde dauert dann länger.",
+            ),
+            Card(
+                "webapp",
+                "Mischbetrieb: Die RMV-Auskunft zeigt Fahrgästen im Browser keine Abfahrtstafel, obwohl die "
+                "Daten dahinter abrufbar sind – Fehler in der Web-App.",
+            ),
         ),
     ),
     Group(
@@ -227,6 +238,15 @@ _RULES: dict[str, Callable[[dict[str, Any], int], str]] = {
         "– "
         f"bei {interval} min Takt also **{v['alerts.slow_cycle_share'] * interval:g} min**."
     ),
+    "direct": lambda v, _i: (
+        f"Alarm, wenn **{v['alerts.collector_failed_runs']} Messrunden in Folge** ganz im Browser liefen, "
+        "weil "
+        "die direkte Abfrage nicht klappte (gleiche Zahl wie bei „Erfassung gestört“). Nur im Mischbetrieb."
+    ),
+    "webapp": lambda v, _i: (
+        f"Alarm, wenn die Stichprobe im Browser **{v['alerts.collector_failed_runs']} Messrunden in Folge** "
+        "keine einzige Tafel zeigte (gleiche Zahl wie bei „Erfassung gestört“). Nur im Mischbetrieb."
+    ),
     "low_quote": lambda v, _i: (
         f"Alarm, wenn die Gesamtquote der letzten **{v['alerts.low_quote_window_min']} min** unter "
         f"**{_p(v['alerts.low_quote_threshold'])}** liegt (bei mindestens "
@@ -269,6 +289,8 @@ _WHEN: dict[str, Callable[[config.AlertConfig], str]] = {
     "collector": lambda a: f"nach {a.collector_failed_runs} Fehlversuchen",
     "implausible": lambda a: f"nach {a.implausible_runs} Messungen",
     "slow_cycle": lambda a: f"über {_p(a.slow_cycle_share)} des Takts",
+    "direct": lambda a: f"nach {a.collector_failed_runs} Runden im Browser",
+    "webapp": lambda a: f"nach {a.collector_failed_runs} Runden ohne Tafel",
     "low_quote": lambda a: f"unter {_p(a.low_quote_threshold)}",
     "never_rt": lambda a: f"{a.never_rt_days} Tage ohne Prognose",
     "always_on_time": lambda a: f"{a.always_on_time_days} Tage nur Sollzeit",
@@ -648,6 +670,32 @@ def _schedule_tab(
             help="Bei 2 misst ein zweiter Browser gleichzeitig. Browserstart, Seite laden und Cookie-Dialog "
             "macht immer nur einer, Suche und Warten laufen gleichzeitig. Die Runde wird kürzer, braucht "
             "aber etwa 300 MB mehr Arbeitsspeicher und fragt rmv.de dichter ab.",
+        )
+        d1, d2 = st.columns(2)
+        values["schedule.direct_query"] = d1.radio(
+            "Abfrage",
+            [True, False],
+            index=0 if current["schedule.direct_query"] else 1,
+            format_func=lambda on: (
+                "Mischbetrieb – Stichprobe im Browser, übrige direkt" if on else "nur Browser"
+            ),
+            key="set_schedule.direct_query",
+            help="Mischbetrieb: Je Runde misst der Browser einige Haltestellen wie ein Fahrgast (reihum), "
+            "alle anderen fragt der Collector direkt bei der Auskunft ab – dieselben Daten, die die Web-App "
+            "bekommt, "
+            "in 0,2 s statt rund 18 s. Klappt die direkte Abfrage nicht, misst er automatisch im Browser "
+            "(Alarm „Direktabfrage gestört“). „nur Browser“: alle Haltestellen wie bis Dezember 2026.",
+        )
+        values["schedule.browser_sample"] = d2.number_input(
+            "Stichprobe im Browser je Runde",
+            min_value=1,
+            max_value=config.MAX_BROWSER_SAMPLE,
+            value=current["schedule.browser_sample"],
+            step=1,
+            key="set_schedule.browser_sample",
+            help="So viele Haltestellen misst der Browser je Runde (reihum, jede kommt regelmäßig dran). Sie "
+            "prüfen die Endkundensicht (Alarm „Web-App gestört“) und die direkte Abfrage. Nur im "
+            "Mischbetrieb.",
         )
         values["schedule.keep_days"] = st.number_input(
             "Messdaten aufbewahren (Tage, 0 = unbegrenzt)",

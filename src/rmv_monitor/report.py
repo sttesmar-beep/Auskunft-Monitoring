@@ -81,8 +81,8 @@ def build_report(
         facts += [
             f"Messungen (24 h): {len(runs)}, davon {failed} fehlgeschlagen",
             f"Letzte Messung: {last.astimezone(tz):%d.%m. %H:%M}" if last else "Letzte Messung: –",
-            f"Datenquelle: {sources['net']} × Datenabruf, "
-            f"{sum(n for src, n in sources.items() if src != 'net')} × Ersatzweg (Seite)",
+            f"Datenquelle: {sources['net']} × Datenabruf im Browser, {sources['direct']} × direkt, "
+            f"{sum(n for src, n in sources.items() if src not in metrics.NET_SOURCES)} × Ersatzweg (Seite)",
             f"Echtzeitquote (24 h): {_pct(total.quote)} ({total.eligible} Fahrten)",
             "",
             "Haltestellen (letzte Messung):",

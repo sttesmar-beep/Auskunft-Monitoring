@@ -5,6 +5,14 @@ Der Collector öffnet im festen Takt die Abfahrtstafel jeder konfigurierten Halt
 genau wie ein Fahrgast – und speichert jede angezeigte Abfahrt: Sollzeit, Prognose (falls vorhanden), Linie,
 Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeichen.
 
+**Mischbetrieb (Standard seit 23.12.2026):** Je Runde misst der Browser nur eine **Stichprobe** von 5 Haltestellen
+(reihum, jede kommt regelmäßig dran) wie ein Fahrgast. Alle anderen fragt der Collector **direkt** bei der Auskunft
+ab – mit genau der Anfrage, die die Web-App selbst schickt, also dieselben Daten, in 0,2 s statt rund 18 s. Vor der
+Direktabfrage prüft jede Runde an der Stichprobe, ob die direkte Abfrage dieselbe Tafel liefert wie der Browser;
+klappt das nicht, misst sie automatisch alle Haltestellen im Browser (Alarm „Direktabfrage gestört“). In den
+Messungen steht als Quelle `direct` (direkt) bzw. `net` (Browser). Umschalten auf „nur Browser“ und Größe der
+Stichprobe: „Alarme & Benachrichtigung“ → „Messbetrieb“.
+
 ## Echtzeitquote
 **Fahrten mit Prognose ÷ nicht ausgefallene Fahrten.**
 - Nur Abfahrten in den nächsten 30 Minuten nach einer Messung zählen (weiter entfernte haben oft noch keine Prognose;
@@ -29,6 +37,8 @@ Ziel, Betreiber, tatsächlicher Abfahrtsort („Ab: …“) und Ausfall-Kennzeic
 | Prognose immer = Soll | Alle Prognosen einer Linie haben 0 min Abweichung – Verdacht auf Pseudo-Echtzeit (ebenfalls erst nach so langer Beobachtung) |
 | Erfassung unplausibel | Die letzten 3 Messungen einer Haltestelle (`alerts.implausible_runs`) kamen nur über den Ersatzweg (Text der Seite statt Datenabruf) **oder** hatten jeweils weniger als 30 % (`alerts.implausible_min_share`) der Abfahrten, die zu dieser Uhrzeit (± 1 h) in den letzten 7 Tagen üblich waren (mind. 5 Vergleichsmessungen). Meist hat rmv.de die Auskunft geändert – die Zahlen sind dann nicht verlässlich |
 | Messrunde zu lang | Eine Messrunde (letzte Messdauer je Haltestelle + Pausen) dauert mehr als 80 % des Messtakts (`alerts.slow_cycle_share`) – Takt verlängern oder Haltestellen reduzieren, sonst fallen Messungen aus |
+| Direktabfrage gestört | Nur im Mischbetrieb: so viele Runden in Folge wie bei „Erfassung gestört“ (`alerts.collector_failed_runs`) liefen ganz im Browser, weil die direkte Abfrage nicht klappte (abgelehnt, Fehlercode, andere Tafel als im Browser). Gemessen wird weiter, die Runde dauert aber wieder lange; der Text nennt den Grund |
+| Web-App gestört | Nur im Mischbetrieb: In so vielen Runden in Folge zeigte die Stichprobe im Browser **keine einzige** Tafel – kommen direkt trotzdem Daten, liegt der Fehler in der Web-App (Endkundensicht gestört) |
 
 Jeder Alarm wird einmal gemeldet, nach 24 h erinnert und mit einer **OK-Meldung** beendet, sobald er nicht mehr
 zutrifft. „Keine Echtzeit …“ und „Ausfall Echtzeit …“ gelten erst als behoben, wenn wieder eine Prognose angezeigt wurde („OK: Echtzeit wieder
@@ -36,7 +46,8 @@ da“, mit Dauer der Störung) – gestörte Messungen beenden den Alarm nicht. 
 `[RMV-Monitor] OK: …`.
 
 Per Mail gehen standardmäßig nur „Keine Echtzeit an allen Haltestellen“, „Keine Echtzeit an Haltestelle“,
-„Erfassung gestört“, „Erfassung unplausibel“ und „Messrunde zu lang“; alle übrigen stehen nur im Dashboard
+„Erfassung gestört“, „Erfassung unplausibel“, „Messrunde zu lang“, „Direktabfrage gestört“ und „Web-App
+gestört“; alle übrigen stehen nur im Dashboard
 (Reiter „Alarme 7 Tage“). Wer die Mail-Auswahl schon einmal im Dashboard gespeichert hat oder in `monitor.toml`
 `mail_kinds` einträgt, muss neue Alarmarten dort selbst anhaken. Ausnahme „Ausfall Echtzeit Linie“: Mail und
 Teams stellt man je überwachter Linie ein. Ein laufender Linien-Alarm bleibt auch außerhalb der Überwachungszeit

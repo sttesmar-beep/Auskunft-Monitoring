@@ -94,6 +94,9 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
     DLID der Auskunft wird gesammelt (`line_ids`), gtfs.de hat keine.
   - HAFAS-Feldzuordnung (`hafas.py`) am 16.12.2026 mit echten Daten geprüft (`tests/daten/stationboard_echt.json`).
     DOM-Fallback (`dom.py`) ist noch **nicht mit echten Daten verifiziert**.
+  - Mischbetrieb (`direct.py`, `scheduler._mixed_round`): Stichprobe im Browser, Anfrage der Web-App als Vorlage
+    (nur im Speicher, enthält Kennung – nie protokollieren/speichern), übrige direkt, Rückfall in den Browser.
+    Tests erreichen nie das Netz (`conftest._no_direct_network`); nachgestellter Server über `sender`/`send`.
   - Aus der Cloud-Sitzung ist rmv.de nicht erreichbar; Tests laufen mit nachgestellter Seite (Playwright-Routing).
   - Wächter `tools/waechter.py` läuft auf dem Server ohne Docker (nur Standardbibliothek, systemd-Timer aus
     `einrichten.sh`), meldet selbst (Mail + Teams, nutzt `rmv_monitor/teams.py`), pingt healthchecks.io;

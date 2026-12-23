@@ -10,15 +10,17 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from rmv_monitor import alerts, config, db, metrics, settings, teams
+from rmv_monitor import alerts, config, db, direct, metrics, settings, teams
 from rmv_monitor import stops as stops_mod
-from rmv_monitor.collector import Collector
+from rmv_monitor.collector import BoardRequest, Collector
 from rmv_monitor.config import Config, Schedule, Stop
 from rmv_monitor.mailer import send_mail
+from rmv_monitor.probe import Sender
 
 log = logging.getLogger(__name__)
 
@@ -44,24 +46,26 @@ def _wait(seconds: float, stop_event: threading.Event | None) -> None:
     (stop_event or threading.Event()).wait(seconds)
 
 
-def run_cycle(
+def _browser_round(
     cfg: Config,
-    db_file: Path,
-    stops: tuple[Stop, ...] | None = None,
-    debug_dir: Path | None = None,
-    save: bool = True,
-    stop_event: threading.Event | None = None,
-    collector_factory: Callable[..., AbstractContextManager[Any]] = Collector,
-) -> list[db.RunResult]:
-    """Eine Messrunde. Bei `schedule.parallel` > 1 messen so viele Stränge gleichzeitig, jeder mit eigenem
-    Browser; eine gemeinsame Startsperre sorgt dafür, dass immer nur einer startet/lädt (versetzt)."""
-    todo = stops or cfg.stops
+    todo: tuple[Stop, ...],
+    debug_dir: Path | None,
+    stop_event: threading.Event | None,
+    collector_factory: Callable[..., AbstractContextManager[Any]],
+    keep_request: bool = False,
+) -> tuple[list[db.RunResult | None], dict[str, BoardRequest]]:
+    """Haltestellen im Browser messen. Bei `schedule.parallel` > 1 messen so viele Stränge gleichzeitig,
+    jeder mit eigenem Browser; eine gemeinsame Startsperre sorgt dafür, dass immer nur einer startet/lädt
+    (versetzt).
+    keep_request: StationBoard-Anfrage der Web-App je Haltestelle aufheben (Vorlage für die Direktabfrage)."""
     lanes = max(1, min(cfg.schedule.parallel, len(todo)))
     measured: list[db.RunResult | None] = [None] * len(todo)
+    requests: dict[str, BoardRequest] = {}
     queue = iter(range(len(todo)))
     queue_lock = threading.Lock()
     extra: dict[str, Any] = {"start_lock": threading.Lock()} if lanes > 1 else {}
-    started = time.monotonic()
+    if keep_request:
+        extra["keep_request"] = True
 
     def lane() -> None:
         with collector_factory(cfg, debug_dir=debug_dir, **extra) as collector:
@@ -75,7 +79,13 @@ def run_cycle(
                     _wait(cfg.schedule.pause_between_stops_s, stop_event)
                 first = False
                 measured[i] = collector.collect(todo[i])
+                req = getattr(collector, "last_request", None) if keep_request else None
+                if req is not None and todo[i].id:
+                    with queue_lock:
+                        requests[todo[i].id] = req
 
+    if not todo:
+        return measured, requests
     if lanes == 1:
         lane()
     else:
@@ -95,8 +105,173 @@ def run_cycle(
             t.join()
         if len(errors) == lanes:
             raise errors[0]
+    return measured, requests
+
+
+def browser_sample(stops: tuple[Stop, ...], n: int, now: datetime, interval_min: int) -> set[str]:
+    """Haltestellen (HAFAS-IDs) für die Browser-Stichprobe: reihum, je Takt die nächsten n (nach ID sortiert),
+    damit jede Haltestelle regelmäßig auch im Browser gemessen wird."""
+    ids = sorted({s.id for s in stops if s.id})
+    if len(ids) <= n:
+        return set(ids)
+    k = int(now.timestamp() // (max(interval_min, 1) * 60))
+    start = (k * n) % len(ids)
+    return {ids[(start + j) % len(ids)] for j in range(n)}
+
+
+class _TemplateCache:
+    """Letzte geprüfte Vorlage (nur im Speicher, nie gespeichert: enthält die Kennung der Web-App). Gilt bis
+    TEMPLATE_MAX_AGE weiter, wenn die Stichprobe im Browser keine Tafel liefert (Web-App gestört)."""
+
+    def __init__(self) -> None:
+        self.template: direct.Template | None = None
+        self.ts: datetime | None = None
+
+    def put(self, t: direct.Template, now: datetime) -> None:
+        self.template, self.ts = t, now
+
+    def get(self, now: datetime) -> direct.Template | None:
+        if self.template is None or self.ts is None or now - self.ts > TEMPLATE_MAX_AGE:
+            return None
+        return self.template
+
+    def clear(self) -> None:
+        self.template, self.ts = None, None
+
+
+TEMPLATE_MAX_AGE = timedelta(hours=24)
+MAX_DIRECT_FAILS = 3  # so viele direkte Abfragen in Folge ohne Tafel -> Rest der Runde im Browser
+TEMPLATES = _TemplateCache()
+
+
+def _mixed_round(
+    cfg: Config,
+    todo: tuple[Stop, ...],
+    debug_dir: Path | None,
+    stop_event: threading.Event | None,
+    collector_factory: Callable[..., AbstractContextManager[Any]],
+    sender: Sender | None,
+    now: datetime,
+) -> tuple[list[db.RunResult | None], db.Cycle]:
+    """Mischbetrieb: Stichprobe (und neue Haltestellen) im Browser, Vorlage prüfen, übrige direkt; was direkt
+    nicht klappt, im Browser nachmessen."""
+    sample_ids = browser_sample(todo, cfg.schedule.browser_sample, now, cfg.schedule.interval_min)
+    first = [i for i, s in enumerate(todo) if s.id in sample_ids or not s.id]
+    rest = [i for i, s in enumerate(todo) if s.id and s.id not in sample_ids]
+    measured: list[db.RunResult | None] = [None] * len(todo)
+    got, requests = _browser_round(
+        cfg, tuple(todo[i] for i in first), debug_dir, stop_event, collector_factory, keep_request=True
+    )
+    for i, r in zip(first, got, strict=True):
+        measured[i] = r
+    sample = [i for i in first if todo[i].id in sample_ids]
+    sample_ok = sum(1 for i in sample if (r := measured[i]) is not None and r.ok)
+    checked = [
+        i
+        for i in sample
+        if (r := measured[i]) is not None and r.ok and r.source == "net" and todo[i].id in requests
+    ]
+    note: str | None = None
+    template = next(
+        (t for i in checked if (t := direct.template_from(requests[todo[i].id], todo[i].id)) is not None),
+        None,
+    )
+    client: direct.DirectClient | None = None
+    if not rest:
+        pass  # alle Haltestellen in der Stichprobe: nichts direkt abzufragen
+    elif template is not None:
+        client = direct.DirectClient(template, cfg.tz, send=sender)
+        for k, i in enumerate(checked):  # selbst gebaute Anfrage = Tafel aus dem Browser?
+            if k and cfg.schedule.pause_between_stops_s:
+                _wait(cfg.schedule.pause_between_stops_s, stop_event)
+            r = measured[i]
+            assert r is not None
+            reason = client.check(todo[i], r.departures)
+            if reason:
+                note = f"Prüfung der Vorlage: {reason}"
+                client = None
+                break
+        if client is not None:
+            TEMPLATES.put(template, now)
+    else:
+        cached = TEMPLATES.get(now)
+        if cached is not None:
+            log.warning("Stichprobe im Browser ohne Datenabruf – nutze die geprüfte Vorlage von früher")
+            client = direct.DirectClient(cached, cfg.tz, send=sender)
+        else:
+            note = "keine Vorlage: Stichprobe im Browser ohne Datenabruf"
+    retry: list[int] = []
+    direct_n = direct_ok = 0
+    if client is None:
+        retry = rest
+    else:
+        fails = 0
+        for k, i in enumerate(rest):
+            if stop_event and stop_event.is_set():
+                break
+            if k and cfg.schedule.pause_between_stops_s:
+                _wait(cfg.schedule.pause_between_stops_s, stop_event)
+            direct_n += 1
+            try:
+                measured[i] = client.collect(todo[i])
+            except direct.DirectError as exc:
+                fails += 1
+                retry.append(i)
+                log.warning("%s (%s): Direktabfrage ohne Tafel: %s", todo[i].name, todo[i].id, exc)
+                if fails >= MAX_DIRECT_FAILS:
+                    note = f"{fails} direkte Abfragen in Folge ohne Tafel, zuletzt {todo[i].name}: {exc}"
+                    retry += rest[k + 1 :]
+                    break
+                continue
+            fails = 0
+            direct_ok += 1
+    if note:
+        log.warning("Direktabfrage nicht möglich, %d Haltestellen im Browser: %s", len(retry), note)
+    elif retry:
+        log.info("%d Haltestellen direkt ohne Tafel, im Browser nachgemessen", len(retry))
+    if retry and not (stop_event and stop_event.is_set()):
+        again, _ = _browser_round(
+            cfg, tuple(todo[i] for i in retry), debug_dir, stop_event, collector_factory
+        )
+        for i, r in zip(retry, again, strict=True):
+            measured[i] = r
+    cycle = db.Cycle(
+        now,
+        "fallback" if note else "mixed",
+        sample_n=len(sample),
+        sample_ok=sample_ok,
+        direct_n=direct_n,
+        direct_ok=direct_ok,
+        browser_n=len(first) + len(retry),
+        note=note,
+    )
+    return measured, cycle
+
+
+def run_cycle(
+    cfg: Config,
+    db_file: Path,
+    stops: tuple[Stop, ...] | None = None,
+    debug_dir: Path | None = None,
+    save: bool = True,
+    stop_event: threading.Event | None = None,
+    collector_factory: Callable[..., AbstractContextManager[Any]] = Collector,
+    sender: Sender | None = None,
+) -> list[db.RunResult]:
+    """Eine Messrunde: im Mischbetrieb (schedule.direct_query) Stichprobe im Browser, übrige direkt,
+    sonst alle im Browser (siehe _browser_round)."""
+    todo = stops or cfg.stops
+    started = time.monotonic()
+    now = datetime.now(cfg.tz)
+    lanes = max(1, min(cfg.schedule.parallel, len(todo)))
+    if cfg.schedule.direct_query and any(s.id for s in todo):
+        measured, cycle = _mixed_round(cfg, todo, debug_dir, stop_event, collector_factory, sender, now)
+    else:
+        measured, _ = _browser_round(cfg, todo, debug_dir, stop_event, collector_factory)
+        cycle = db.Cycle(now, "browser", browser_n=len(todo))
     pairs = [(stop, r) for stop, r in zip(todo, measured, strict=True) if r is not None]
     results = [r for _, r in pairs]
+    measured_s = time.monotonic() - started
     if save:
         with db.opened(db_file) as conn:
             now = datetime.now(cfg.tz)
@@ -104,6 +279,7 @@ def run_cycle(
                 kept = stops_mod.record_result(conn, stop, r, now)
                 if kept is not None:
                     db.save_run(conn, kept)
+            db.save_cycle(conn, replace(cycle, duration_s=measured_s))
     elapsed = time.monotonic() - started
     limit = cfg.alerts.slow_cycle_share * cfg.schedule.interval_min * 60
     if limit > 0 and elapsed > limit:
@@ -113,13 +289,21 @@ def run_cycle(
             cfg.schedule.interval_min,
         )
     ok = sum(r.ok for r in results)
+    mode = (
+        f", {cycle.sample_n} im Browser (Stichprobe), {cycle.direct_ok}/{cycle.direct_n} direkt"
+        if cycle.mode == "mixed"
+        else f", Rückfall: {cycle.browser_n} im Browser"
+        if cycle.mode == "fallback"
+        else ""
+    )
     log.info(
-        "Messung: %d/%d Haltestellen ok, %d Abfahrten, %.0f s%s",
+        "Messung: %d/%d Haltestellen ok, %d Abfahrten, %.0f s%s%s",
         ok,
         len(results),
         sum(len(r.departures) for r in results),
         elapsed,
         f" ({lanes} gleichzeitig)" if lanes > 1 else "",
+        mode,
     )
     return results
 

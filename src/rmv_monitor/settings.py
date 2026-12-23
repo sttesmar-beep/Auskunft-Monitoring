@@ -38,7 +38,7 @@ class SettingError(ValueError):
 class Setting:
     key: str
     label: str
-    kind: str  # int, pct, time, weekdays, kinds, emails, lines
+    kind: str  # int, bool, pct, time, weekdays, kinds, emails, lines
     lo: int = 0
     hi: int = 0
 
@@ -51,6 +51,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting(
         "schedule.parallel", "Gleichzeitige Abfragen (versetzt gestartet)", "int", 1, config.MAX_PARALLEL
     ),
+    Setting("schedule.direct_query", "Mischbetrieb (übrige Haltestellen direkt, ohne Browser)", "bool"),
+    Setting("schedule.browser_sample", "Stichprobe im Browser je Runde", "int", 1, config.MAX_BROWSER_SAMPLE),
     Setting("schedule.keep_days", "Messdaten aufbewahren in Tagen (0 = unbegrenzt)", "int", 0, 3650),
     Setting(
         "alerts.no_rt_all_minutes",
@@ -168,6 +170,10 @@ def parse_value(key: str, value: Any) -> Any:
                 f"bis zu {config.ALERT_DAYS_MAX} Tagen."
             )
         return int(value)
+    if s.kind == "bool":
+        if not isinstance(value, bool):
+            raise SettingError(f"{s.label}: an oder aus.")
+        return value
     if s.kind == "pct":
         if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
             raise SettingError(f"{s.label}: Anteil von 0 bis 100 %.")
@@ -226,6 +232,8 @@ def describe(key: str, value: Any) -> str:
     s = BY_KEY.get(key)
     if s is None:
         return str(value)
+    if s.kind == "bool":
+        return "an" if value else "aus"
     if s.kind == "pct":
         return f"{value * 100:.0f} %"
     if s.kind == "time":

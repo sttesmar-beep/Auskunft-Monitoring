@@ -95,7 +95,7 @@ def test_migration_13_to_14(tmp_path: Path) -> None:
     old.commit()
     old.close()
     with db.opened(path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION >= 14
         cols = [r[1] for r in conn.execute("PRAGMA table_info(daily_line_stats)")]
         assert cols == ["day", "stop_id", "operator", "line", "trips", "with_rt", "cancelled", "rt_exact"]
 

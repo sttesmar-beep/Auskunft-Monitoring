@@ -7,14 +7,14 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from rmv_monitor.models import Departure
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -222,6 +222,22 @@ _MIGRATIONS: dict[int, str] = {
         PRIMARY KEY (day, stop_id, operator, line)
     );
     """,
+    # Messrunden (Mischbetrieb seit 23.12.2026): Art der Runde und Rückfall-Grund für Alarme und Dashboard
+    15: """
+    CREATE TABLE cycles (
+        id         INTEGER PRIMARY KEY,
+        ts         TEXT NOT NULL,
+        mode       TEXT NOT NULL,
+        sample_n   INTEGER NOT NULL,
+        sample_ok  INTEGER NOT NULL,
+        direct_n   INTEGER NOT NULL,
+        direct_ok  INTEGER NOT NULL,
+        browser_n  INTEGER NOT NULL,
+        duration_s REAL NOT NULL,
+        note       TEXT
+    );
+    CREATE INDEX idx_cycles_ts ON cycles (ts);
+    """,
 }
 
 
@@ -283,6 +299,70 @@ class RunResult:
     error: str | None = None
     duration_s: float = 0.0
     board_stop_ids: tuple[str, ...] = ()  # HAFAS-IDs, für die die Tafel angefragt wurde (nicht gespeichert)
+
+
+CYCLE_MODES = ("browser", "mixed", "fallback")
+CYCLES_KEEP_DAYS = 30
+
+
+@dataclass(frozen=True)
+class Cycle:
+    """Eine Messrunde. mode: browser = alles im Browser (Direktabfrage aus), mixed = Stichprobe im Browser,
+    übrige direkt, fallback = Direktabfrage nicht möglich, übrige im Browser nachgemessen (Grund in note)."""
+
+    ts: datetime
+    mode: str
+    sample_n: int = 0  # Stichprobe im Browser (Endkundensicht)
+    sample_ok: int = 0  # davon mit Tafel
+    direct_n: int = 0  # direkt abgefragt
+    direct_ok: int = 0  # davon mit Tafel
+    browser_n: int = 0  # im Browser gemessen insgesamt (Stichprobe, neue Haltestellen, Rückfall)
+    duration_s: float = 0.0
+    note: str | None = None
+
+
+def save_cycle(conn: sqlite3.Connection, c: Cycle) -> None:
+    if c.mode not in CYCLE_MODES:
+        raise ValueError(f"unbekannte Art der Messrunde: {c.mode}")
+    with conn:
+        conn.execute(
+            "INSERT INTO cycles (ts, mode, sample_n, sample_ok, direct_n, direct_ok, browser_n, duration_s, "
+            "note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                to_db_ts(c.ts),
+                c.mode,
+                c.sample_n,
+                c.sample_ok,
+                c.direct_n,
+                c.direct_ok,
+                c.browser_n,
+                round(c.duration_s, 2),
+                c.note,
+            ),
+        )
+        conn.execute("DELETE FROM cycles WHERE ts < ?", (to_db_ts(c.ts - timedelta(days=CYCLES_KEEP_DAYS)),))
+
+
+def recent_cycles(conn: sqlite3.Connection, n: int) -> list[Cycle]:
+    """Die letzten n Messrunden, älteste zuerst (leer, solange die Tabelle fehlt: Dashboard vor dem Update
+    des Collectors)."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cycles'").fetchone():
+        return []
+    rows = conn.execute("SELECT * FROM cycles ORDER BY ts DESC, id DESC LIMIT ?", (n,)).fetchall()
+    return [
+        Cycle(
+            from_db_ts(r["ts"]),
+            r["mode"],
+            r["sample_n"],
+            r["sample_ok"],
+            r["direct_n"],
+            r["direct_ok"],
+            r["browser_n"],
+            r["duration_s"],
+            r["note"],
+        )
+        for r in reversed(rows)
+    ]
 
 
 def save_run(conn: sqlite3.Connection, result: RunResult) -> int:

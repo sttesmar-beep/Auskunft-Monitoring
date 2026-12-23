@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
-from rmv_monitor import gaps, metrics
+from rmv_monitor import db, gaps, metrics
 from rmv_monitor.config import Config
 from rmv_monitor.db import from_db_ts, to_db_ts
 
@@ -35,6 +35,8 @@ KIND_LABELS = {
     "gap_rt": "Echtzeit neu da (bekannte Lücke)",
     "implausible": "Erfassung unplausibel",
     "slow_cycle": "Messrunde zu lang",
+    "direct": "Direktabfrage gestört",
+    "webapp": "Web-App gestört",
 }
 
 
@@ -47,6 +49,8 @@ OK_TEXTS = {
     "implausible": "Erfassung wieder plausibel",
     "slow_cycle": "Messrunde wieder im Takt",
     "gap_rt": "wieder ohne Prognose",
+    "direct": "Direktabfrage läuft wieder",
+    "webapp": "Web-App zeigt wieder Tafeln",
 }
 
 
@@ -268,6 +272,7 @@ def _evaluate(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Find
         )
 
     findings += _quality(conn, cfg, now)
+    findings += _cycles(conn, cfg)
 
     findings += _outage(conn, cfg, now)
 
@@ -498,7 +503,7 @@ def _quality(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
             if len(last) < n:
                 continue
             subject = f"{stop.name} ({stop.id})"
-            if all(r.source != "net" for r in last):
+            if all(r.source not in metrics.NET_SOURCES for r in last):
                 out.append(
                     Finding(
                         f"implausible:{stop.id}",
@@ -547,6 +552,41 @@ def _quality(conn: sqlite3.Connection, cfg: Config, now: datetime) -> list[Findi
                     "Takt verlängern oder Haltestellen reduzieren",
                 )
             )
+    return out
+
+
+def _cycles(conn: sqlite3.Connection, cfg: Config) -> list[Finding]:
+    """Mischbetrieb: Direktabfrage gestört (die letzten Runden alle im Browser nachgemessen) und Web-App
+    gestört (Stichprobe im Browser in den letzten Runden ohne eine Tafel). Gleiche Zahl Runden in Folge wie
+    „Erfassung gestört“."""
+    n = cfg.alerts.collector_failed_runs
+    last = db.recent_cycles(conn, n)
+    if len(last) < n:
+        return []
+    out: list[Finding] = []
+    if all(c.mode == "fallback" for c in last):
+        out.append(
+            Finding(
+                "direct",
+                "direct",
+                "Direktabfrage",
+                f"{n} Messrunden in Folge ganz im Browser gemessen (Daten kommen weiter, Runde dauert "
+                "länger) – "
+                f"zuletzt: {last[-1].note or 'ohne Grund'}",
+            )
+        )
+    if all(c.sample_n > 0 and c.sample_ok == 0 for c in last):
+        direct = sum(c.direct_ok for c in last)
+        out.append(
+            Finding(
+                "webapp",
+                "webapp",
+                "Web-App",
+                f"{n} Messrunden in Folge zeigte die RMV-Auskunft im Browser keine Tafel (Stichprobe "
+                f"{last[-1].sample_n} Haltestellen)"
+                + (f", direkt kamen {direct} Tafeln – Fehler liegt in der Web-App" if direct else ""),
+            )
+        )
     return out
 
 
