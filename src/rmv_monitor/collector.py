@@ -118,6 +118,18 @@ def _request_board_ids(r: Response) -> list[str]:
     return ids
 
 
+@dataclass(frozen=True)
+class BoardRequest:
+    """Die StationBoard-Anfrage der Web-App, wie der Browser sie schickte, mit Antwort (für die Direktprobe:
+    `rmv-monitor direktprobe`). Enthält Sitzungs-Cookies und Kennungen der Web-App: nie protokollieren."""
+
+    url: str
+    body: str
+    headers: dict[str, str]
+    cookies: dict[str, str]  # nur Cookies, die der Browser an diese Adresse schicken würde
+    response: str | None
+
+
 @dataclass
 class _Capture:
     responses: list[Response] = field(default_factory=list)
@@ -193,6 +205,14 @@ class _Capture:
                     ids.append(found)
         return ids
 
+    def board_response(self, stop_id: str | None) -> Response | None:
+        """Letzte gezählte Antwort auf eine StationBoard-Anfrage (für diese Haltestelle, falls angegeben)."""
+        for r in reversed(self.counted):
+            ids = _request_board_ids(r)
+            if ids and (not stop_id or stop_id in ids):
+                return r
+        return None
+
     def gate_log(self) -> list[dict[str, Any]]:
         """Alle HAFAS-Anfragen und -Antworten im Rohformat (Debug), auch ohne svcResL."""
         return [
@@ -205,6 +225,20 @@ class _Capture:
             }
             for r in self.responses
         ]
+
+
+def _board_request(capture: _Capture, context: BrowserContext, stop_id: str | None) -> BoardRequest | None:
+    r = capture.board_response(stop_id)
+    if r is None:
+        return None
+    req = r.request
+    return BoardRequest(
+        url=req.url,
+        body=req.post_data or "",
+        headers=dict(req.all_headers()),
+        cookies={c["name"]: c["value"] for c in context.cookies(req.url) if "name" in c and "value" in c},
+        response=capture._raw(r),
+    )
 
 
 # „SUCHEN“ ist nach dem Vorschlag auf rmv.de manchmal kurz nicht bereit (Server 21.12.2026: 6 von 5728
@@ -364,8 +398,12 @@ class Collector:
         context_hook: Callable[[BrowserContext], None] | None = None,
         clock: Callable[[], datetime] | None = None,
         start_lock: threading.Lock | None = None,
+        keep_request: bool = False,
     ) -> None:
         self.cfg = cfg
+        # Direktprobe: StationBoard-Anfrage der letzten Messung aufheben (im Messbetrieb aus)
+        self.keep_request = keep_request
+        self.last_request: BoardRequest | None = None
         self.debug_dir = debug_dir
         self.context_hook = context_hook  # Tests: Netzwerk umleiten
         self.clock = clock or (lambda: datetime.now(cfg.tz))
@@ -508,6 +546,10 @@ class Collector:
                 log.info("%s: HAFAS-ID %s passt zur Konfiguration", stop.name, stop.id)
             # Kamen Tafeln für mehrere Haltestellen, zählt nur die gesuchte (Schutz gegen liegengebliebene
             # Antworten der vorigen Haltestelle). Meldet RMV nur eine andere ID, bleibt es wie bisher.
+            if self.keep_request:
+                self.last_request = _board_request(
+                    capture, context, stop.id if stop.id in board_ids else None
+                )
             payloads = capture.payloads(stop.id if stop.id in board_ids else None)
             departures = parse_payloads(payloads, stop.id, self.cfg.tz)
             source = "net"

@@ -162,6 +162,21 @@ for i in $(seq 12); do sudo docker stats --no-stream --format '{{.CPUPerc}}' rmv
 ```
 Scheitern danach mehr Messungen (Zeitüberschreitung, „Erfassung gestört“), im Dashboard wieder auf 1 stellen.
 
+## Machbarkeitsprobe: Abfrage ohne Browser
+Prüft, ob die Anfrage, die die RMV-Web-App an `…/auskunft/gate` schickt, auch ohne Browser dieselbe Tafel liefert
+(Grundlage für einen sparsameren Collector). Misst **eine** Haltestelle im Browser, wiederholt deren Anfrage
+**genau einmal** direkt (HTTPS) und vergleicht beide Tafeln je Fahrt. Speichert nichts; läuft neben der Messung.
+```bash
+cd /opt/rmv-monitor && sudo docker compose exec -T collector rmv-monitor direktprobe
+```
+Andere Haltestelle: `… rmv-monitor direktprobe --haltestelle "Frankfurt (Main) Hauptbahnhof"` (genauer Name
+oder HAFAS-ID). Im Protokoll stehen nur die **Namen** von Feldern, Kopfzeilen und Cookies, nie ihre Werte
+(Kennung der Web-App, Sitzung) – die Ausgabe darf weitergegeben werden. Ergebnis in der letzten Zeile:
+- „dieselbe Tafel – Mischbetrieb machbar“ (Exit 0): gleiche Fahrten, Echtzeit und Ausfälle; eine inzwischen
+  geänderte Prognose zählt nicht als Unterschied.
+- „andere Tafel“, „abgelehnt (HTTP …)“, „ohne Tafel (Fehlercode)“, „keine Antwort“ (Exit 1): direkte Abfrage so
+  nicht nutzbar bzw. Unterschiede ansehen.
+
 ## Fahrplan für die Abdeckungsquote
 Die Seite „Abdeckung“, Reiter **„RMV-Gebiet“**, braucht als Grundgesamtheit den Soll-Fahrplan (DELFI, frei über
 gtfs.de, ganz Deutschland, einige hundert MB). Der Befehl lädt ihn, zählt die Abfahrten im RMV-Gebiet an einem

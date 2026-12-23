@@ -8,6 +8,7 @@ import logging
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from rmv_monitor import alerts, config, db, metrics
 from rmv_monitor.config import Stop
@@ -198,6 +199,54 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     return 0
 
 
+def probe_stop(cfg: config.Config, wanted: str | None) -> Stop | None:
+    """Haltestelle für die Direktprobe: HAFAS-ID oder Name (ohne Groß/Klein), sonst die erste mit ID."""
+    with_id = [s for s in cfg.stops if s.id]
+    if not wanted:
+        return with_id[0] if with_id else None
+    key = wanted.strip().casefold()
+    return next((s for s in with_id if s.id == wanted.strip() or s.name.casefold() == key), None)
+
+
+def cmd_direktprobe(args: argparse.Namespace, collector_factory: Any = None) -> int:
+    """Machbarkeitsprobe: StationBoard-Anfrage der Web-App einmal direkt wiederholen und vergleichen
+    (nichts wird gespeichert, genau eine direkte Anfrage)."""
+    from rmv_monitor import probe
+    from rmv_monitor.collector import Collector
+    from rmv_monitor.scheduler import effective_config
+
+    cfg, _ = effective_config(config.load_config(), config.db_path(), sync=False)
+    stop = probe_stop(cfg, args.haltestelle)
+    if stop is None:
+        log.error(
+            "Direktprobe: keine passende Haltestelle mit HAFAS-ID (%s)", args.haltestelle or "keine aktiv"
+        )
+        return 2
+    log.info("Direktprobe mit %s (%s): erst im Browser, dann einmal direkt", stop.name, stop.id)
+    try:
+        with (collector_factory or Collector)(cfg, keep_request=True) as c:
+            result = c.collect(stop)
+            req = c.last_request
+    except Exception as exc:  # z. B. Browser startet nicht: klare Meldung statt Traceback
+        first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+        log.error("Direktprobe: Browser nicht gestartet (%s: %s)", type(exc).__name__, first[:200])
+        return 1
+    if req is None:
+        log.error(
+            "Direktprobe: Browser lieferte keine StationBoard-Anfrage (ok=%s, Quelle %s, %s) – "
+            "nichts verglichen",
+            result.ok,
+            result.source,
+            result.error or "ohne Fehler",
+        )
+        return 1
+    res = probe.run_probe(req, stop.id, cfg.tz)
+    for line in res.lines:
+        log.info("Direktprobe: %s", line)
+    (log.info if res.ok else log.warning)("Direktprobe: Ergebnis: %s", res.verdict)
+    return 0 if res.ok else 1
+
+
 def cmd_test_mail(_args: argparse.Namespace) -> int:
     from rmv_monitor.scheduler import mail_config_for
 
@@ -361,6 +410,12 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--no-db", action="store_true", help="nicht in die Datenbank schreiben")
     c.add_argument("-v", "--verbose", action="store_true", help="jede Abfahrt ausgeben")
     c.set_defaults(func=cmd_collect)
+
+    dp = sub.add_parser(
+        "direktprobe", help="Probe: Anfrage der Web-App einmal ohne Browser wiederholen und vergleichen"
+    )
+    dp.add_argument("--haltestelle", help="HAFAS-ID oder genauer Name (Standard: erste aktive)")
+    dp.set_defaults(func=cmd_direktprobe)
 
     d = sub.add_parser("parse-debug", help="gespeicherte *_net.json auswerten")
     d.add_argument("file")
