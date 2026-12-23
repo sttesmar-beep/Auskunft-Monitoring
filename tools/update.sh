@@ -83,4 +83,7 @@ done
 [[ $gesund -eq 1 ]] || { log "Dienste nicht gesund: dashboard=$dash collector=$coll"; false; }
 compose exec -T collector rmv-monitor selfcheck
 
+log "Aufräumen"
+docker_aufraeumen
+
 log "=== Update erfolgreich: $alt_rev → $neu_rev"

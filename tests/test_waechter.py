@@ -418,3 +418,11 @@ def test_teams_card_from_package(paths: Any) -> None:
     """Der Wächter nutzt dieselbe Teams-Karte wie das Programm (rmv_monitor/teams.py, Standardbibliothek)."""
     sent = w.load_teams()
     assert sent.__module__ == "rmv_monitor.teams"
+
+
+@pytest.mark.parametrize(("free", "warned"), [(19, True), (20, False)])
+def test_disk_warning_below_20_percent(paths: Any, free: int, warned: bool) -> None:
+    """Warnung schon unter 20 % frei: Datenbank, Sicherungen und Images brauchen auf Dauer ~10 GB mehr."""
+    docker, outbox = Docker(), Outbox()
+    check(paths, docker, outbox, usage=lambda _p: w.DiskUsage(total=100, used=100 - free, free=free))
+    assert any("Speicher fast voll" in m[1] for m in outbox.mails) is warned

@@ -40,7 +40,7 @@ log = logging.getLogger("waechter")
 
 SERVICES = ("collector", "dashboard")
 BACKUP_MAX_AGE_H = 26
-MIN_FREE_SHARE = 0.10
+MIN_FREE_SHARE = 0.20
 REMINDER_H = 24
 PREFIX = "[RMV-Monitor]"
 TZ = ZoneInfo("Europe/Berlin")

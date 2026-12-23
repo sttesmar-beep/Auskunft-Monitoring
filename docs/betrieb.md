@@ -210,8 +210,11 @@ Repository; neu erzeugen nur bei Gebietsreformen (Anleitung im Kopf von `tools/k
 
 ## Update
 Ein Befehl: holen → Sicherung → Tests im Prüf-Image (als Dienst-Benutzer) → Image bauen → Prüfung mit echten
-Daten inkl. Live-Abruf einer Haltestelle → Umschalten → Gesundheitsprüfung. Bei jedem Fehler automatischer Rücksprung
-(Code und Image) und Mail. Nur nach grüner CI ausführen.
+Daten inkl. Live-Abruf einer Haltestelle → Umschalten → Gesundheitsprüfung → Aufräumen. Bei jedem Fehler automatischer
+Rücksprung (Code und Image) und Mail. Nur nach grüner CI ausführen.
+Aufräumen (nur nach Erfolg): Docker-Images ohne Namen (z. B. das vorletzte „vorher“) und Build-Zwischenspeicher
+älter als 7 Tage. Benannte Images bleiben (`rmv-monitor:latest`, `rmv-monitor:vorher` für den Rücksprung, andere
+Projekte). Schlägt das Aufräumen fehl, steht eine WARNUNG im Protokoll; das Update gilt trotzdem.
 ```bash
 cd /opt/rmv-monitor && sudo tools/update.sh
 ```
@@ -233,7 +236,7 @@ und schickt „OK“, wenn behoben:
   letzte Messung zu alt – Chromium startet nicht, rmv.de blockt, Programm hängt)
 - Docker nicht erreichbar
 - letzte Sicherung älter als 26 h oder fehlgeschlagen
-- weniger als 10 % Speicher frei (Daten- und Systemplatte)
+- weniger als 20 % Speicher frei (Daten- und Systemplatte; Platz ansehen: `df -h /; sudo docker system df`)
 
 Betreff: `[RMV-Monitor] ALARM: Server – …` bzw. `[RMV-Monitor] OK: Server – …`. Auch die Meldungen von
 Sicherung, Probe-Wiederherstellung und Update gehen jetzt direkt vom Server (Rückfall: über das Image).

@@ -43,3 +43,14 @@ melden() {
   compose run --rm --no-deps -T collector rmv-monitor notify "$betreff" "$text" >/dev/null 2>&1 \
     || log "WARNUNG: Meldung konnte nicht gesendet werden: $betreff"
 }
+
+# Nach einem erfolgreichen Update: Images ohne Namen (z. B. das vorletzte „vorher“, alte Prüf-Images) und
+# Build-Zwischenspeicher älter als 7 Tage entfernen. Benannte Images bleiben (latest, vorher für den Rücksprung,
+# Images anderer Projekte). Ein Fehler hier bricht nichts ab: Der neue Stand läuft zu diesem Zeitpunkt schon.
+docker_aufraeumen() {
+  if docker image prune -f >/dev/null && docker builder prune -f --filter until=168h >/dev/null; then
+    log "Docker aufgeräumt (Images ohne Namen, Build-Zwischenspeicher > 7 Tage), frei: $(df -h --output=avail / | tail -n 1 | tr -d ' ')"
+  else
+    log "WARNUNG: Aufräumen von Docker fehlgeschlagen (Update trotzdem erfolgreich)"
+  fi
+}
